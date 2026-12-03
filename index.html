@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>换热器计算设计工具</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,"Microsoft YaHei",sans-serif;max-width:1000px;margin:0 auto;padding:20px;line-height:1.6;color:#222;background:#fff}
+h1{font-size:22px;font-weight:600;margin:0 0 2px}
+.sub{color:#888;font-size:13px;margin:0 0 18px}
+.card{border:1px solid #ddd;border-radius:8px;padding:15px;margin-bottom:15px;background:#f9f9f9}
+.card h2{font-size:16px;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid #ddd;font-weight:600}
+h3{font-size:13px;color:#555;margin:16px 0 8px;font-weight:600;letter-spacing:.3px}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 18px}
+.input-group label{display:block;margin-bottom:3px;font-weight:bold;font-size:14px}
+.unit{font-weight:normal;color:#888;font-size:12px;margin-left:4px}
+input[type="text"],input[type="number"],select{width:100%;padding:6px;border:1px solid #ddd;border-radius:4px;font-size:14px;background:#fff}
+input.auto{background:#f3f7f3}
+.hint{font-size:12px;color:#999;margin-top:3px;line-height:1.4}
+.auto-line{float:right;font-weight:normal;font-size:12px;color:#666}
+.auto-line input{vertical-align:-2px;margin-right:2px}
+button{background:#4CAF50;color:#fff;padding:10px 15px;border:none;border-radius:4px;cursor:pointer;font-size:16px}
+button:hover{background:#45a049}
+button.small{padding:4px 9px;font-size:12px;background:#f4f4f4;color:#333;border:1px solid #ddd}
+button.small:hover{background:#e8e8e8}
+button.link{background:none;color:#2a7a3a;border:none;padding:0;font-size:13px;cursor:pointer;text-decoration:underline}
+button.link:hover{background:none;color:#1d5c2a}
+.btn-row{margin-top:16px;display:flex;align-items:center;gap:12px}
+.status{font-size:13px;color:#666}
+.status.err{color:#c0392b;font-weight:bold}
+.opts{margin-top:14px;padding:10px 12px;border:1px solid #d8e6d8;border-radius:6px;background:#f4faf4}
+.opts label.main{font-weight:bold;font-size:14px;display:flex;align-items:center;gap:6px;cursor:pointer}
+.opts .opt-desc{font-size:12px;color:#666;margin-top:6px;line-height:1.6}
+table{width:100%;border-collapse:collapse;margin-top:12px;background:#fff}
+th,td{border:1px solid #ddd;padding:8px;text-align:left;font-size:13px}
+th{background:#f5f5f5;font-weight:bold}
+tr:nth-child(even) td{background:#fafafa}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.ok-mark{color:#2e7d32;font-weight:bold}
+.bad-mark{color:#c0392b;font-weight:bold}
+.banner{padding:8px 12px;border-radius:4px;margin-bottom:12px;font-size:14px;border:1px solid #ddd;background:#fff}
+.banner.ok{border-color:#b7dfb9;background:#f2fbf3;color:#2e7d32}
+.banner.bad{border-color:#eec3c0;background:#fdf4f3;color:#c0392b}
+.matrix-wrap{overflow-x:auto}
+table.matrix td.cell{cursor:pointer;text-align:center;padding:6px 4px;min-width:96px}
+table.matrix td.cell:hover{outline:2px solid #4CAF50;outline-offset:-2px}
+table.matrix td.cell .cv{font-size:13px;font-weight:bold}
+table.matrix td.cell .cb{font-size:11px;color:#888}
+table.matrix td.cell .cs{font-size:11px;margin-top:2px}
+table.matrix td.cell.bad{background:#fdf1f0}
+table.matrix td.cell.bad:hover{outline-color:#c0392b}
+table.matrix td.cell.ok{background:#f4fbf5}
+table.matrix td.skip{background:#f2f2f2;color:#aaa;text-align:center;font-size:11px}
+table.matrix th.dn{background:#eef4ee;white-space:nowrap}
+details{margin-top:12px;border:1px solid #ddd;border-radius:4px;background:#fff;padding:8px 12px}
+details summary{cursor:pointer;font-size:13px;font-weight:bold;color:#444}
+.help{font-size:13px;color:#444;line-height:1.8}
+.help dt{font-weight:bold;margin-top:8px}
+.help dd{margin:2px 0 0 0;color:#555}
+.help .lim{color:#888;font-size:12px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;z-index:50;padding:30px 12px;overflow:auto}
+.modal[hidden]{display:none}
+.modal-box{background:#fff;border:1px solid #ddd;border-radius:8px;max-width:820px;width:100%;padding:16px 18px;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.modal-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ddd;padding-bottom:8px;margin-bottom:10px}
+.modal-head h3{margin:0;font-size:16px;color:#222}
+.modal-head button{background:none;color:#888;font-size:22px;padding:0 6px;border:none;line-height:1}
+.modal-head button:hover{color:#222;background:none}
+.loading{color:#888;font-size:13px;padding:10px 0}
+.foot{font-size:12px;color:#aaa;text-align:center;margin:6px 0 18px}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}}
+</style>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#1e6fd9">
+<script src="./pyodide/pyodide.js"></script>
+<script src="./app/adapter.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function (e) {
+      console.warn('Service Worker 注册失败（不影响计算功能）', e);
+    });
+  });
+}
+</script>
+</head>
+<body>
+<div class="container">
+  <h1>换热器计算设计工具</h1>
+  <p class="sub">纯 Python 计算内核 · 输入 / 输出</p>
+
+  <!-- ============================ 输入栏 ============================ -->
+  <section class="card" id="sec-input">
+    <h2>输入</h2>
+    <div id="form"></div>
+
+    <div class="opts">
+      <label class="main"><input type="checkbox" id="matrix-on"> 矩阵计算（壳体尺寸 DN × 折流板间距 B）</label>
+      <div class="opt-desc" id="matrix-desc"></div>
+    </div>
+
+    <div class="btn-row">
+      <button id="btn-calc">计算</button>
+      <span class="status" id="status">就绪</span>
+    </div>
+
+    <details id="help" open>
+      <summary>使用说明：自动 / 半自动 / 基础 / 矩阵计算</summary>
+      <dl class="help">
+        <dt>基础输入</dt>
+        <dd>必须给定的设计条件（产量、工况、温度、走程、流动方向等）。没有推荐值，改动后整条计算链重新求解。</dd>
+        <dt>半自动输入</dt>
+        <dd>默认给出推荐值并勾选「自动」。自动态会随产量、工况与几何关系联动：壳体尺寸 DN → 壳体壁厚 → 折流板间距 B 逐层随动。<b>直接改数值即自动取消「自动」、锁定为你填的值</b>，该值成为下游的锚点；重新勾选「自动」即回到推荐值。</dd>
+        <dt>自动（联动）输入</dt>
+        <dd>完全由其他参数推导、无需填写（例如强度计算用的腐蚀裕量跟随基础项），界面不单独列出。</dd>
+        <dt>矩阵计算</dt>
+        <dd>勾选后一次性算出「壳径档位 × 折流板间距档位」的方案矩阵。壳径处于自动态时，在推荐值上下各取 2 档（共 5 个，库内标准 DN 有限，碰到顶/底就截止）；手动选了 DN 则只算这 1 档。折流板间距自动态按 <b>0.3 / 0.5 / 1 / 1.5 / 2 / 2.5 / 3 / 4 × 壳体内径</b>，手动态按 <b>0.3 / 0.5 / 1 / 2 / 2.5 / 3 / 4 × 输入值</b>。</dd>
+        <dd class="lim">折流板间距下限 = MAX(0.2 × 壳体内径, 0.05 m)，候选值低于下限则按下限计算；上限 = MIN(5 × 壳体内径, 无支撑跨距)，超出上限的档位不计算。上下限按每行 DN 与壁厚分别重算。</dd>
+        <dd>矩阵每个格子只跑当前所选工况。点击格子可查看该方案的完整设计结果与核验结果；全部有效结果另按设计换热面积升序排列。</dd>
+      </dl>
+    </details>
+  </section>
+
+  <!-- ============================ 输出栏 ============================ -->
+  <section class="card" id="sec-output">
+    <h2>输出</h2>
+    <div id="output"><div class="loading">尚未计算。填好输入后点「计算」。</div></div>
+  </section>
+
+  <p class="foot">换热器计算设计工具</p>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="modal-title">方案详情</h3><button onclick="closeModal()">×</button></div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+/* ---------------- 正式界面：只展示业务参数与结果，无表内地址/公式/中间量 ---------------- */
+var SCHEMA=null, MATRIX=null, LAST=null, caseVal=1, deriveTimer=null;
+
+/* 每项输入只说明「上下限 / 可选值」，不出现 Excel 相关内容 */
+var RANGE={
+  production:"范围：> 0 Nm³/h（常用 100 ~ 20000）",
+  waste_heat:"留空 = 按产量自动推算；填值须 > 0 W。仅工况 1（碱液冷却）生效；工况 2/3 由产量自行推算，此处填值不影响",
+  case:"可选：1 碱液-冷却水 / 2 湿氢气冷凝 / 3 纯氢气",
+  hot_side:"可选：1 管程 / 2 壳程",
+  flow_dir:"可选：1 逆流 / 2 并流",
+  T1:"须 > 热流体出口温度",
+  T2_spec:"须 < 热流体进口温度",
+  t1:"默认 32 ℃",
+  t2_spec:"默认 37 ℃，须 > t1",
+  layout:"可选：1 / 2",
+  dP_i_allow:"范围：> 0 kPa，默认 50 kPa",
+  dP_o_allow:"范围：> 0 kPa，默认 20 kPa（工况 2 建议 5 ~ 20）",
+  shell_dn:"可选：100 ~ 1200 的标准 DN 档位（库内档位有限）",
+  shell_wall:"范围：> 0 m；自动时按 DN 依 GB150 推荐（2 mm 台阶）",
+  tube_dn:"可选：10 / 15 DN",
+  baffle_pitch:"范围：MAX(0.2 × 壳体内径, 0.05) ~ MIN(5 × 壳体内径, 无支撑跨距) m",
+  arrangement:"可选：1 正三角形 / 2 正方形",
+  material:"可选：1 = 304 / 2 = 316L",
+  tube_pitch:"范围：> 0 m；默认随换热管 DN（10 → 0.019，15 → 0.025）",
+  edge_distance:"范围：≥ 国标下限 0.008 m",
+  baffle_cut:"范围：20 ~ 35 %，默认 25 %",
+  tube_wall:"范围：> 0 m，默认 0.002 m",
+  corrosion_allow:"范围：≥ 0 mm，默认 2 mm",
+  weld_eff:"范围：0 ~ 1，默认 0.85",
+  Rfi:"范围：> 0 m²·K/W（经验 0.0002 ~ 0.0004）",
+  Rfo:"范围：> 0 m²·K/W（经验 0.0002 ~ 0.0005）",
+  P_total:"范围：> 0 MPa，默认 1.6 MPa",
+  edge_min_gb:"范围：≥ 0 m，国标下限默认 0.008 m"
+};
+var CHOICE_LABEL={
+  case:{"1":"工况 1 · 碱液-冷却水","2":"工况 2 · 湿氢气冷凝","3":"工况 3 · 纯氢气"},
+  hot_side:{"1":"1 · 管程","2":"2 · 壳程"},
+  flow_dir:{"1":"1 · 逆流","2":"2 · 并流"},
+  layout:{"1":"1","2":"2"},
+  shell_dn:{}, tube_dn:{"10":"DN10","15":"DN15"},
+  arrangement:{"1":"1 · 正三角形","2":"2 · 正方形"},
+  material:{"1":"1 · 304","2":"2 · 316L"}
+};
+var GROUP_NAME={
+  "一、基础设计输入":"基础参数",
+  "二、几何与材料参数":"几何与材料",
+  "三、原表固定常量与引用联动项":"其他参数"
+};
+/* 引用联动项 / 原表仅作记录的格，不进正式界面 */
+var HIDE={"corrosion_allow_shell":1,"lye_conc":1,"channel_type":1};
+
+function $(s){return document.querySelector(s);}
+function $$(s){return Array.prototype.slice.call(document.querySelectorAll(s));}
+function esc(s){
+  return String(s===null||s===undefined?"":s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function fmt(v){
+  if(v===null||v===undefined||v==="") return "—";
+  if(typeof v==="number"){
+    if(!isFinite(v)) return "—";
+    if(v!==0&&(Math.abs(v)>=1e6||Math.abs(v)<1e-4)) return v.toExponential(3);
+    if(Number.isInteger(v)) return String(v);
+    return String(Number(v.toFixed(4)));
+  }
+  return String(v);
+}
+function setStatus(t,kind){var e=$("#status");e.textContent=t;e.className="status"+(kind?" "+kind:"");}
+/* 后端判定文本带 emoji，正式界面统一用纯文字 + 颜色，避免缺字体时显示方框 */
+function cleanJ(s){return String(s===null||s===undefined?"":s)
+  .replace(/[\u2705\u274C\u26A0\uFE0F]/g,"").replace(/^\s+|\s+$/g,"");}
+function field(key){return document.querySelector('#form [data-key="'+key+'"]');}
+function isAuto(key){
+  var el=field(key); if(!el) return false;
+  var wrap=el.closest(".field");            // 复选框是 label 内的兄弟节点，不在 input 内部
+  var c=wrap&&wrap.querySelector(".auto-chk");
+  return !!(c&&c.checked);
+}
+function setFieldValue(el,v){
+  if(el.tagName==="SELECT"){
+    var s=String(v);
+    if([].some.call(el.options,function(o){return o.value===s;})) el.value=s;
+  }else el.value=(v===null||v===undefined)?"":fmt(v);
+}
+
+/* ---------------- 表单生成 ---------------- */
+function buildForm(){
+  var semi=SCHEMA.semi_auto_keys||[];
+  var html="", lastGroup="";
+  SCHEMA.params.forEach(function(p){
+    if(HIDE[p.key]) return;
+    var g=GROUP_NAME[p.group]||p.group;
+    if(g!==lastGroup){ if(lastGroup) html+="</div>"; html+="<h3>"+esc(g)+"</h3><div class='grid2'>"; lastGroup=g; }
+    var isSemi=semi.indexOf(p.key)>=0;
+    var val=p.default;
+    var input;
+    if(p.choices&&p.choices.length){
+      var labels=CHOICE_LABEL[p.key]||{};
+      input='<select data-key="'+esc(p.key)+'">'+p.choices.map(function(c){
+        var lab=labels[String(c)]||("DN"+c);
+        return '<option value="'+esc(c)+'"'+(String(c)===String(val)?" selected":"")+'>'+esc(lab)+'</option>';
+      }).join("")+'</select>';
+    }else{
+      input='<input type="text" data-key="'+esc(p.key)+'" value="'+esc(val===null?"":fmt(val))+'"'+
+            (p.key==="waste_heat"?' placeholder="留空 = 自动"':'')+'>';
+    }
+    var autoLine=isSemi?'<span class="auto-line"><label><input type="checkbox" class="auto-chk" checked> 自动</label></span>':"";
+    var hint=RANGE[p.key]||"";
+    html+='<div class="input-group field" data-field="'+esc(p.key)+'">'+
+            '<label>'+esc(p.name)+'<span class="unit">'+esc(p.unit||"")+'</span>'+autoLine+'</label>'+
+            input+
+            '<div class="hint">'+esc(hint)+'</div>'+
+          '</div>';
+  });
+  if(lastGroup) html+="</div>";
+  $("#form").innerHTML=html;
+  // 自动态输入框用浅色底区分，但可直接编辑
+  $$("#form .auto-chk").forEach(function(a){
+    var inp=a.closest(".field").querySelector("[data-key]");
+    if(inp&&a.checked) inp.classList.add("auto");
+  });
+  // 矩阵选项说明（上下限）
+  $("#matrix-desc").innerHTML=
+    "壳径：自动 = 推荐 DN 上下各 2 档（共 5 档，标准 DN 库 100 ~ 1200，碰顶/底截止）；手动 = 只算选定的 1 档。<br>"+
+    "折流板间距：自动 = 0.3 / 0.5 / 1 / 1.5 / 2 / 2.5 / 3 / 4 × 壳体内径；手动 = 0.3 / 0.5 / 1 / 2 / 2.5 / 3 / 4 × 输入值。<br>"+
+    "上下限：下限 MAX(0.2 × 内径, 0.05 m)，低于下限按下限算；上限 MIN(5 × 内径, 无支撑跨距)，超上限的档位不计算。";
+}
+
+/* 自动态半自动项提交 null；手动态提交实际值；case 单独传 */
+function currentParams(){
+  var semi=SCHEMA.semi_auto_keys||[], out={};
+  $$("#form [data-key]").forEach(function(el){
+    var k=el.getAttribute("data-key");
+    if(k==="case"){caseVal=Number(el.value);return;}
+    if(semi.indexOf(k)>=0&&isAuto(k)){
+      out[k]=null;                 // 自动 → 交给后端按推荐值解析
+    }else{
+      out[k]=el.value===""?null:Number(el.value);
+    }
+  });
+  return {case:caseVal,params:out};
+}
+function manualParams(){
+  var p=currentParams(), out={};
+  Object.keys(p.params).forEach(function(k){if(p.params[k]!==null) out[k]=p.params[k];});
+  return out;
+}
+
+/* ---------------- 半自动推荐值随动 ---------------- */
+function refreshDerived(){
+  if(!SCHEMA) return;
+  var p=currentParams();
+  fetch("/api/derive",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({case:p.case,params:manualParams()})})
+  .then(function(r){return r.json();})
+  .then(function(j){
+    if(!j||!j.ok) return;
+    (SCHEMA.semi_auto_keys||[]).forEach(function(k){
+      var el=field(k); if(!el||!isAuto(k)) return;
+      setFieldValue(el,j.values[k]);
+    });
+  }).catch(function(){});
+}
+function scheduleDerived(){clearTimeout(deriveTimer);deriveTimer=setTimeout(refreshDerived,200);}
+
+/* ---------------- 计算 ---------------- */
+function calc(){
+  var p=currentParams();
+  var matrixOn=$("#matrix-on").checked;
+  setStatus("计算中…");
+  $("#output").innerHTML='<div class="loading">正在计算，请稍候…</div>';
+  fetch(matrixOn?"/api/matrix":"/api/result",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({case:p.case,params:p.params,constants:{},with_cases:false})
+  }).then(function(r){return r.json();}).then(function(j){
+    if(!j||j.ok===false){setStatus("计算失败","err");$("#output").innerHTML=
+      '<div class="banner bad">'+esc((j&&j.error)||"未知错误")+'</div>';return;}
+    LAST={p:p,j:j,matrix:matrixOn};
+    if(matrixOn){MATRIX=j;renderMatrix(j);}else{renderResult(j,p);}
+    setStatus("完成","");
+  }).catch(function(e){setStatus("请求失败","err");
+    $("#output").innerHTML='<div class="banner bad">'+esc(e)+'</div>';});
+}
+
+/* ---------------- 单结果输出 ---------------- */
+function rowsTable(rows,withJudge){
+  var h='<table><thead><tr><th>参数</th><th>数值</th><th>单位</th>'+(withJudge?'<th>判定</th>':'')+'</tr></thead><tbody>';
+  rows.forEach(function(r){
+    var j=r.judge;
+    var mark=j?((String(j).indexOf("❌")>=0)?'<span class="bad-mark">超限</span>':
+                 (String(j).indexOf("✅")>=0)?'<span class="ok-mark">合格</span>':
+                 '<span>'+esc(cleanJ(j))+'</span>'):"—";
+    h+='<tr><td>'+esc(r.name)+'</td><td class="num">'+esc(fmt(r.value))+'</td><td>'+esc(r.unit||"")+'</td>'+
+       (withJudge?'<td>'+mark+'</td>':'')+'</tr>';
+  });
+  return h+'</tbody></table>';
+}
+function resultBlock(d,title){
+  var ok=d.judgements["不合格数"]===0;
+  return '<div class="banner '+(ok?"ok":"bad")+'">'+esc(title)+'　'+
+         (ok?"核心校核通过":"存在不合格项（"+d.judgements["不合格数"]+" 项）")+'</div>'+
+         '<h3>设计结果</h3>'+rowsTable(d.design,false)+
+         '<h3>核验结果</h3>'+rowsTable(d.verification,true);
+}
+/* 「不同工况下冗余」5 行两版口径表：单结果页与「格子详情弹层」共用同一段渲染。
+   两处数据来源不同：单结果页 /api/margin 按默认设计算；弹层 /api/cell_margin
+   按被点选那一格换热器的 DN / 壁厚 / B 单独算，绝不混用。 */
+function marginRowsHtml(rows){
+  var list=rows.slice().sort(function(a,b){return a.factor-b.factor;});
+  var t='<table><thead><tr><th>工况</th>'+
+        '<th>冷却水流量不变 · 面积冗余</th>'+
+        '<th>冷却水随热负荷联动 · 面积冗余</th></tr></thead><tbody>';
+  list.forEach(function(r){
+    var pct=Math.round(r.factor*100)+"%";
+    var okA=String(r.verdict_A).indexOf("❌")<0, okB=String(r.verdict_B).indexOf("❌")<0;
+    t+='<tr><td>'+pct+(r.is_base?' <span class="hint">(设计基准)</span>':'')+'</td>'+
+       '<td class="num '+(okA?"ok-mark":"bad-mark")+'">'+esc(fmt(r.margin_A))+' %'+
+         (okA?"":"　不合格")+'</td>'+
+       '<td class="num '+(okB?"ok-mark":"bad-mark")+'">'+esc(fmt(r.margin_B))+' %'+
+         (okB?"":"　不合格")+'</td></tr>';
+  });
+  t+='</tbody></table><div class="hint">'+
+     '两列分别是「结构与冷却水流量固定、只更新热流体侧换热系数」和'+
+     '「只固定换热器尺寸、冷却水流量与两侧换热系数全部联动」。'+
+     '面积冗余 = (设计面积 / 所需面积 − 1) × 100%，判定沿用 5% 合格线；'+
+     '110% 为原表 1.1 倍设计基准。</div>';
+  return t;
+}
+function marginFoldHtml(){
+  return '<details id="margin-fold"><summary>不同工况下冗余（选看）</summary>'+
+         '<div id="margin-body" class="loading">展开后加载…</div></details>';
+}
+function bindMarginFold(p){
+  var fold=$("#margin-fold");
+  if(!fold) return;
+  var loaded=false;
+  fold.addEventListener("toggle",function(){
+    if(!fold.open||loaded) return; loaded=true;
+    fetch("/api/margin",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({mode:"both",params:p.params,constants:{},
+                           factors:[0.3,0.5,0.8,1.0],cases:[p.case]})})
+    .then(function(r){return r.json();}).then(function(j){
+      var blk=j&&j.comparison&&j.comparison[0];
+      if(!blk){$("#margin-body").textContent="暂无数据";return;}
+      $("#margin-body").innerHTML='<div class="hint">'+esc(blk.case_name)+'</div>'+
+                                  marginRowsHtml(blk.rows);
+    }).catch(function(){$("#margin-body").textContent="加载失败";});
+  });
+}
+function renderResult(d,p){
+  var title="工况 "+p.case+" · DN "+fmt(d.dn)+" · B "+fmt(d.b)+" m";
+  var html=resultBlock(d,title)+marginFoldHtml();
+  $("#output").innerHTML=html;
+  bindMarginFold(p);
+}
+
+/* ---------------- 矩阵输出 ---------------- */
+function renderMatrix(m){
+  var s=m.stats;
+  var html='<div class="banner '+(s.bad?"bad":"ok")+'">'+
+      '工况 '+esc(m.case)+'（'+esc(m.case_name)+'）　壳径 '+esc(m.mode.dn==="auto"?"自动 ±2 档":"手动锁定")+
+      '　共 '+s.total+' 个有效方案：合格 '+s.ok+'　不合格 '+s.bad+
+      '　超出上限未计算 '+s.skipped+' 档</div>';
+  html+='<div class="hint">行 = 壳体尺寸 DN；列 = 折流板间距系数（基准：'+esc(m.mode.b_base)+
+        '）。格内为设计换热面积与实际 B 值，点击任一格查看该方案完整核验结果。'+
+        '灰色「超上限」表示该档超出 B 上限，不计算。</div>';
+  html+='<div class="matrix-wrap"><table class="matrix"><thead><tr><th>DN ＼ B 系数</th>'+
+        m.factors.map(function(f){return '<th>'+esc(f)+'×</th>';}).join("")+'</tr></thead><tbody>';
+  var byId={}; m.cells.forEach(function(c){byId[c.id]=c;});
+  m.rows.forEach(function(row,ri){
+    html+='<tr><th class="dn">DN'+esc(row.dn)+'<div class="hint">壁厚 '+esc(fmt(row.wall*1000))+' mm · 内径 '+esc(fmt(row.ds))+' m</div></th>';
+    for(var ci=0;ci<m.factors.length;ci++){
+      var id=m.grid[ri][ci];
+      if(!id){html+='<td class="skip">超上限</td>';continue;}
+      var c=byId[id];
+      html+='<td class="cell '+(c.ok?"ok":"bad")+'" onclick="openCell(\''+esc(id)+'\')">'+
+            '<div class="cv">'+esc(fmt(c.area))+' m²</div>'+
+            '<div class="cb">B '+esc(fmt(c.b))+' m'+(c.clamped?' · 按下限':'')+'</div>'+
+            '<div class="cs '+(c.ok?"ok-mark":"bad-mark")+'">'+
+              (c.ok?"合格":"不合格 "+c.bad_count+" 项")+'</div></td>';
+    }
+    html+='</tr>';
+  });
+  html+='</tbody></table></div>';
+  html+='<h3>全部结果 · 按设计换热面积升序</h3>';
+  html+='<table id="sorted-list"><thead><tr><th>#</th><th>壳径 DN</th><th>B 系数</th><th>B (m)</th>'+
+        '<th>换热面积 (m²)</th><th>校验</th><th>操作</th></tr></thead><tbody>';
+  m.sorted.forEach(function(c,i){
+    html+='<tr><td>'+(i+1)+'</td><td>DN'+esc(c.dn)+'</td><td>'+esc(c.label)+'</td>'+
+          '<td class="num">'+esc(fmt(c.b))+'</td><td class="num">'+esc(fmt(c.area))+'</td>'+
+          '<td class="'+(c.ok?"ok-mark":"bad-mark")+'">'+(c.ok?"合格":"不合格 "+c.bad_count+" 项")+'</td>'+
+          '<td><button class="small" onclick="openCell(\''+esc(c.id)+'\')">查看详情</button></td></tr>';
+  });
+  html+='</tbody></table>';
+  html+='<div class="hint">'+esc(m.limits_note)+'</div>';
+  /* 矩阵总结果页不放「不同工况下冗余」：矩阵里每台换热器几何都不同，
+     一个全局冗余表对应不上任何一台，客户无法理解。冗余数据放在点开某个
+     格子后的详情弹层里，按那一台换热器单独算（见 openCell）。 */
+  $("#output").innerHTML=html;
+}
+
+/* ---------------- 格子详情弹层 ---------------- */
+function closeModal(){$("#modal").hidden=true;}
+function openCell(id){
+  if(!MATRIX||!LAST) return;
+  var byId={}; MATRIX.cells.forEach(function(c){byId[c.id]=c;});
+  var c=byId[id]; if(!c) return;
+  $("#modal-title").textContent="DN"+c.dn+" · "+c.label+" · B "+fmt(c.b)+" m";
+  $("#modal-body").innerHTML='<div class="loading">正在读取核验结果…</div>';
+  $("#modal").hidden=false;
+  var body={case:LAST.p.case,params:LAST.p.params,constants:{},
+            dn:c.dn,b:c.b,wall:c.wall,with_cases:false};
+  fetch("/api/cell_detail",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(body)})
+  .then(function(r){return r.json();}).then(function(j){
+    if(!j||j.ok===false){$("#modal-body").innerHTML='<div class="banner bad">'+esc((j&&j.error)||"读取失败")+'</div>';return;}
+    var h=resultBlock(j,"DN"+c.dn+" · "+c.label+" · B "+fmt(c.b)+" m");
+    var bad=j.judgements["明细"].filter(function(x){return !x.pass;});
+    if(bad.length){
+      h+='<h3>不合格项（'+bad.length+'）</h3><table><thead><tr><th>核验项</th><th>范围</th><th>结果</th></tr></thead><tbody>';
+      bad.forEach(function(x){h+='<tr><td>'+esc(x.name)+'</td><td>'+esc(x.group)+'</td>'+
+        '<td class="bad-mark">'+esc(cleanJ(x.value))+'</td></tr>';});
+      h+='</tbody></table>';
+    }
+    /* 该换热器的「不同工况下冗余」：只针对刚点开的这一格（DN/B/壁厚）单独算，
+       展开时懒加载 /api/cell_margin；不做三工况对照。 */
+    h+='<details id="cell-margin-fold"><summary>不同工况下冗余（本换热器 · 选看）</summary>'+
+       '<div id="cell-margin-body" class="loading">展开后加载…</div></details>';
+    $("#modal-body").innerHTML=h;
+    var mf=$("#cell-margin-fold"), mloaded=false;
+    mf.addEventListener("toggle",function(){
+      if(!mf.open||mloaded) return; mloaded=true;
+      fetch("/api/cell_margin",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({case:LAST.p.case,params:LAST.p.params,constants:{},
+                             dn:c.dn,b:c.b,wall:c.wall,factors:[0.3,0.5,0.8,1.0]})})
+      .then(function(r){return r.json();}).then(function(j){
+        if(!j||!j.ok){$("#cell-margin-body").textContent="暂无数据";return;}
+        var t=j.target;
+        var head='<div class="hint">当前换热器：DN'+esc(t.dn)+' · B '+esc(fmt(t.b))+' m · '+
+                 '设计换热面积 '+esc(fmt(t.A_design))+' m²（管长 '+esc(fmt(t.L))+
+                 ' m · 列管 '+esc(fmt(t.Nt))+' 根）　·　'+esc(j.case_name)+'</div>';
+        $("#cell-margin-body").innerHTML=head+marginRowsHtml(j.rows);
+      }).catch(function(){$("#cell-margin-body").textContent="加载失败";});
+    });
+  }).catch(function(e){$("#modal-body").innerHTML='<div class="banner bad">'+esc(e)+'</div>';});
+}
+
+/* ---------------- 事件绑定 ---------------- */
+$("#btn-calc").addEventListener("click",calc);
+$("#form").addEventListener("change",function(e){
+  var k=e.target.getAttribute&&e.target.getAttribute("data-key");
+  if(e.target.classList.contains("auto-chk")){
+    var inp=e.target.closest(".field").querySelector("[data-key]");
+    if(inp){inp.classList.toggle("auto",e.target.checked);}
+    scheduleDerived();return;
+  }
+  if(k==="case"){caseVal=Number(e.target.value);scheduleDerived();return;}
+  if(k){
+    var a=e.target.closest(".field").querySelector(".auto-chk");
+    if(a&&a.checked){a.checked=false;e.target.classList.remove("auto");}  // 直接改值 → 转手动
+    scheduleDerived();
+  }
+});
+$("#form").addEventListener("input",function(e){
+  var k=e.target.getAttribute&&e.target.getAttribute("data-key");
+  if(!k) return;
+  var a=e.target.closest(".field").querySelector(".auto-chk");
+  if(a&&a.checked){a.checked=false;e.target.classList.remove("auto");}
+  scheduleDerived();
+});
+
+fetch("/api/schema").then(function(r){return r.json();}).then(function(j){
+  SCHEMA=j;
+  buildForm();
+  var c=field("case"); if(c) caseVal=Number(c.value);
+  refreshDerived();
+  calc();                       // 首屏直接给一次默认结果
+}).catch(function(e){setStatus("元数据加载失败","err");});
+</script>
+</body>
+</html>
