@@ -34,7 +34,7 @@ def main():
 
     print("\n【① 静态资源与清单】")
     required = [
-        "index.html", "manifest.webmanifest", "sw.js", "version.json",
+        "index.html", "manifest.webmanifest", "sw.js", "version.json", "logo.png",
         "serve.py", "start_pwa.bat", ".nojekyll", "README.md",
         "app/adapter.js", "app/bridge.py", "app/config.py", "app/tables.py",
         "app/tables.json", "app/engine.py", "app/iteration.py", "app/results.py",
@@ -165,8 +165,11 @@ def main():
             print("\n【④ 网络优先 / 缓存兜底】")
             vf = ROOT / "version.json"
             orig = vf.read_text(encoding="utf-8")
+            cur_app = json.loads(orig)["app"]
+            new_app = cur_app.rsplit(".", 1)[0] + "." + str(int(cur_app.rsplit(".", 1)[1]) + 1)
             try:
-                vf.write_text(orig.replace('"app": "1.0.0"', '"app": "1.1.0"', 1),
+                vf.write_text(orig.replace('"app": "%s"' % cur_app,
+                                           '"app": "%s"' % new_app, 1),
                               encoding="utf-8")
                 updated = pg.evaluate("""async () => {
                   const reg = await navigator.serviceWorker.ready;
@@ -186,7 +189,7 @@ def main():
                   return r ? (await r.json()).app : null;
                 }""")
                 check("GitHub 新版本被拉取并写入缓存",
-                      updated is True and cached_app == "1.1.0",
+                      updated is True and cached_app == new_app,
                       "updated=%s cached=%s" % (updated, cached_app))
             finally:
                 vf.write_text(orig, encoding="utf-8")

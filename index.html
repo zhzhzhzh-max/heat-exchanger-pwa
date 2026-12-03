@@ -8,7 +8,9 @@
 <style>
 *{box-sizing:border-box}
 body{font-family:Arial,"Microsoft YaHei",sans-serif;max-width:1000px;margin:0 auto;padding:20px;line-height:1.6;color:#222;background:#fff}
-h1{font-size:22px;font-weight:600;margin:0 0 2px}
+.title-row{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+h1{font-size:44px;font-weight:600;margin:0;line-height:1.15}
+.title-logo{height:44px;width:auto;max-width:220px;object-fit:contain;display:block;margin-left:auto}
 .sub{color:#888;font-size:13px;margin:0 0 18px}
 .card{border:1px solid #ddd;border-radius:8px;padding:15px;margin-bottom:15px;background:#f9f9f9}
 .card h2{font-size:16px;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid #ddd;font-weight:600}
@@ -87,13 +89,15 @@ if ('serviceWorker' in navigator) {
 </head>
 <body>
 <div class="container">
-  <h1>换热器计算设计工具</h1>
-  <p class="sub">纯 Python 计算内核 · 输入 / 输出</p>
+  <div class="title-row">
+    <h1>换热器计算设计工具</h1>
+    <img class="title-logo" src="./logo.png" alt="logo" onerror="this.style.visibility='hidden'">
+  </div>
 
   <!-- ============================ 输入栏 ============================ -->
   <section class="card" id="sec-input">
     <h2>输入</h2>
-    <div id="form"></div>
+    <div id="form"><div class="loading">正在初始化计算内核，首次加载约需数秒…</div></div>
 
     <div class="opts">
       <label class="main"><input type="checkbox" id="matrix-on"> 矩阵计算（壳体尺寸 DN × 折流板间距 B）</label>
@@ -144,7 +148,7 @@ var SCHEMA=null, MATRIX=null, LAST=null, caseVal=1, deriveTimer=null;
 
 /* 每项输入只说明「上下限 / 可选值」，不出现 Excel 相关内容 */
 var RANGE={
-  production:"范围：> 0 Nm³/h（常用 100 ~ 20000）",
+  production:"范围：> 0 Nm³/h（常用 100 ~ 5000）",
   waste_heat:"留空 = 按产量自动推算；填值须 > 0 W。仅工况 1（碱液冷却）生效；工况 2/3 由产量自行推算，此处填值不影响",
   case:"可选：1 碱液-冷却水 / 2 湿氢气冷凝 / 3 纯氢气",
   hot_side:"可选：1 管程 / 2 壳程",

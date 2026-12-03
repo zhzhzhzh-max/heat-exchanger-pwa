@@ -22,7 +22,7 @@ const INDEX_URL = new URL("./index.html", BASE);
 
 /* 业务文件：app 版本变化时更新（总量约 340 KB） */
 const APP_FILES = [
-  "index.html", "manifest.webmanifest", "version.json",
+  "index.html", "manifest.webmanifest", "version.json", "logo.png",
   "app/adapter.js", "app/bridge.py", "app/config.py", "app/tables.py",
   "app/tables.json", "app/engine.py", "app/iteration.py", "app/results.py",
   "app/cellmeta.py", "app/margin.py", "app/matrix.py", "app/step2_spec.json",
