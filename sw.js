@@ -39,8 +39,11 @@ const RUNTIME_FILES = [
 self.addEventListener("install", function (e) {
   e.waitUntil((async function () {
     const cache = await caches.open(CACHE);
-    const all = APP_FILES.concat(RUNTIME_FILES);
-    await Promise.all(all.map(async function (p) {
+    // 【关键】只预缓存业务文件（约 340 KB），绝不在此下载 14MB 运行时。
+    // 原因：install 若与页面 loadPyodide 并发下载同一份 wasm，两份 14MB 抢带宽，
+    // 慢网络下会把内核加载拖到 90 秒超时（表现为「计算内核加载超时」）。
+    // 运行时改由 loadPyodide 独占下载，并经下方 fetch 处理器顺手缓存。
+    await Promise.all(APP_FILES.map(async function (p) {
       const u = new URL(p, BASE);
       try {
         const r = await fetch(u, { cache: "no-store" });
@@ -102,12 +105,17 @@ async function doCheckUpdate() {
     return false; // 已是最新，无需重新下载
   }
 
-  // 版本不同：业务文件必更新；只有 runtime 变化才重下 14MB 运行时
-  const files = APP_FILES.slice();
+  // 业务文件有变则更新缓存（约 340 KB，很快）
+  await prefetch(APP_FILES, cache);
+
+  // runtime 变化：只清除旧运行时缓存，不在这里下载 14MB。
+  // 由页面 loadPyodide 独占下载，经下方 fetch 处理器按需写入缓存，
+  // 避免与内核加载并发下载同一份大文件导致超时。
   if (!local || local.runtime !== remote.runtime) {
-    files.push.apply(files, RUNTIME_FILES);
+    await Promise.all(RUNTIME_FILES.map(function (p) {
+      return cache.delete(new URL(p, BASE));
+    }));
   }
-  await prefetch(files, cache);
   return true;
 }
 

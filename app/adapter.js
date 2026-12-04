@@ -37,6 +37,26 @@
         throw new Error("当前浏览器不支持 WebAssembly，无法运行计算内核。请更新浏览器或改用 Chrome / Edge / Safari 最新版。");
       }
       show("正在加载计算内核（首次需下载约 14 MB，约需数秒…）");
+
+      // 等 Service Worker 接管本页，确保后续 wasm/stdlib 下载请求能被 SW 拦截并缓存，
+      // 这样「一次下载」同时供内核加载与离线使用，避免 install 阶段再并发下载 14 MB 抢带宽。
+      // SW 不可用时静默跳过（内核仍可用，仅离线能力受影响）。
+      if ('serviceWorker' in navigator) {
+        try {
+          await navigator.serviceWorker.ready;
+          if (!navigator.serviceWorker.controller) {
+            await new Promise(function (res) {
+              var done = false;
+              var finish = function () { if (!done) { done = true; res(); } };
+              var t = setTimeout(finish, 3000); // 最多等 3 秒，避免接管失败时卡住
+              navigator.serviceWorker.addEventListener('controllerchange', function () {
+                clearTimeout(t); finish();
+              }, { once: true });
+            });
+          }
+        } catch (e) { /* SW 不可用：继续加载内核 */ }
+      }
+
       var soft = setTimeout(function () {
         if (!ready) show("内核加载时间较长，仍在继续… 若长时间无响应请刷新重试。");
       }, SLOW_MS);
@@ -46,8 +66,8 @@
       var timeoutId = null;
       var timeoutPromise = new Promise(function (_, reject) {
         timeoutId = setTimeout(function () {
-          reject(new Error("计算内核加载超时（超过 90 秒）。可能是网络较慢或浏览器不兼容，请刷新重试或更换浏览器。"));
-        }, 90000);
+          reject(new Error("计算内核加载超时（超过 180 秒）。首次打开需从网络下载约 14 MB 运行内核，国内访问 GitHub Pages 可能较慢。请刷新重试，或用下方「电脑版」离线运行。"));
+        }, 180000);
       });
       py = await Promise.race([
         loadPyodide({ indexURL: "./pyodide/" }),

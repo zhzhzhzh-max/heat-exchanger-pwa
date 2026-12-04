@@ -1,6 +1,6 @@
 {
-  "app": "1.1.0",
+  "app": "1.1.1",
   "runtime": "0.27.7",
-  "built": "2026-12-04 14:37 +0800",
-  "note": "app 变化只刷新业务文件；runtime 变化才刷新 Pyodide 运行时。Service Worker 每次打开页面都会先向 GitHub 拉取本文件比对。"
+  "built": "2026-12-04 18:48 +0800",
+  "note": "app 1.1.1：修复首次打开时 install 与内核加载并发下载 14MB 抢带宽导致的超时；runtime 未变，不重下内核。"
 }
