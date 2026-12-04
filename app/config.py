@@ -17,11 +17,11 @@
     print_params(cfg)                     # 打印参数清单
     validate(cfg)                         # 返回告警列表，非法 choices 直接报错
 
-参数分四类（共 31 项）：
+参数分四类（共 32 项）：
     A 类 = 手动输入 11 项：第 1 表黄色手动输入区，用户日常要改的
-    B 类 = 固定常量 4 项：原表硬编码在单元格里的固定值（不在输入区）
-    C 类 = 半自动输入 15 项：默认值由公式 / 推荐值算出，允许手动覆盖，
-          通常不必改。用 derive 字段表达「默认公式」。
+    B 类 = 固定常量 2 项：原表硬编码在单元格里的固定值（不在输入区）
+    C 类 = 半自动输入 18 项：默认值由公式 / 推荐值算出，允许手动覆盖，
+          通常不必改。用 derive 字段表达「默认公式」（含新增管程数 passes）。
     R 类 = 引用联动 1 项：总页 D31 腐蚀裕量，跟随 D28。
 
 【第 8.5c 步改造：半自动默认值 = 推荐值】（用户 2026 决策）
@@ -62,7 +62,7 @@
       D10/D11 冷却水温 = 32 / 37 ℃
       D13/D14 允许压降 = 50 / 20 kPa
       D26~D31         = 25 / 0.002 / 2 / 0.85 / 0.0002 / 0.0002
-      D24 管心距 pt   = IF(D20=15, 0.025, 0.019)
+      D24 管心距 pt   = D20=10→0.019，=15→0.025，=20→0.032（DN20 新增规格 Φ25×2）
       D25 边缘距离    = MAX(D24*0.25, H25)      H25 = 0.008（国标下限）
       总页 D31        = 换热器设计!D28
   * 依赖链（get_config 用固定点迭代解析，不依赖 PARAMS 书写顺序）：
@@ -151,8 +151,8 @@ PARAMS = [
           note="半自动输入：默认按 DN 算 GB150 推荐壁厚并直接填好；可手动覆盖",
           depends=("shell_dn", "P_total", "material", "weld_eff",
                    "corrosion_allow")),
-    Param("tube_dn", "换热器设计!D20", "换热管尺寸 DN", "DN", 15, G2, choices=(10, 15),
-          note="DN10→外径 0.014 m；DN15→外径 0.018 m；同时决定 D24 管心距默认值"),
+    Param("tube_dn", "换热器设计!D20", "换热管尺寸 DN", "DN", 15, G2, choices=(10, 15, 20),
+          note="DN10→外径 0.014 m；DN15→外径 0.018 m；DN20→外径 0.025 m（Φ25×2，新增规格）；同时决定 D24 管心距默认值"),
     Param("baffle_pitch", "换热器设计!D21", "折流板间距 B", "m", None, G2, kind="C",
           derive=lambda c: recommend_baffle_pitch(c["shell_dn"], c["shell_wall"]),
           rule="推荐值 = 0.5 × 壳体内径 D22（随 DN/壁厚随动）",
@@ -160,11 +160,14 @@ PARAMS = [
           depends=("shell_dn", "shell_wall")),
     Param("arrangement", "换热器设计!D22", "管子排列方式", "-", 2, G2, choices=(1, 2),
           note="1=正三角形；2=正方形（影响 Nt 与当量直径 de）"),
+    Param("passes", "换热器设计!D32", "管程数", "-", None, G2, kind="C",
+          choices=(1, 2), derive=lambda c: 1, rule="默认单管程 1（可选双管程 2）",
+          note="半自动输入：1=单管程（默认）；2=双管程。双管程时管程流通面积减半、流速与 Re 加倍、压降按多管程公式、LMTD 乘温差修正系数 F；布管中心隔板排除半宽由管程数决定"),
     Param("material", "换热器设计!D23", "材质", "-", 2, G2, choices=(1, 2),
           note="1=304（许用应力137MPa, λ=16.2）；2=316L（120MPa, λ=16.3）；改这里推荐壁厚随动"),
     Param("tube_pitch", "换热器设计!D24", "管心距 pt", "m", None, G2, kind="C",
-          derive=lambda c: 0.025 if c["tube_dn"] == 15 else 0.019,
-          rule="IF(D20=15, 0.025, 0.019)",
+          derive=lambda c: 0.025 if c["tube_dn"] == 15 else (0.032 if c["tube_dn"] == 20 else 0.019),
+          rule="D20=10→0.019，=15→0.025，=20→0.032",
           note="半自动输入：默认按换热管 DN 自动算，可手动覆盖；影响 Nt 与壳程当量直径 de",
           depends=("tube_dn",)),
     Param("edge_distance", "换热器设计!D25", "边缘距离", "m", None, G2, kind="C",
@@ -194,8 +197,9 @@ PARAMS = [
     # ---------------- G3 三、原表固定常量与引用联动项 ----------------
     Param("lye_conc", "总页_输入输出汇总!D10", "碱液浓度", "wt%", 30, G3, kind="B",
           note="原表固定值；当前计算链未直接参与公式，仅作记录"),
-    Param("P_total", "总页_输入输出汇总!D16", "壳程操作绝对总压 P_total", "MPa", 1.6, G3, kind="B",
-          note="工况 2 的 Antoine / 含水率 / 混合气分压均以此为总压；改这里推荐壁厚随动"),
+    Param("P_total", "总页_输入输出汇总!D16", "壳程操作绝对总压 P_total", "MPa", None, G3, kind="C",
+          derive=lambda c: 1.6, rule="固定默认 1.6 MPa",
+          note="半自动输入：自动时取 1.6 MPa，可手动覆盖；工况 2 的 Antoine / 含水率 / 混合气分压均以此为总压；改这里推荐壁厚随动"),
     Param("corrosion_allow_shell", "总页_输入输出汇总!D31", "腐蚀裕量（GB150 强度用）", "mm",
           None, G3, kind="R",
           derive=lambda c: c["corrosion_allow"],
@@ -204,8 +208,9 @@ PARAMS = [
           depends=("corrosion_allow",)),
     Param("channel_type", "总页_输入输出汇总!D35", "管箱型式", "-", 1, G3, kind="B",
           choices=(1, 2), note="原表下拉 1/2；当前计算链未使用该值"),
-    Param("edge_min_gb", "换热器设计!H25", "国标边缘距离下限", "m", 0.008, G3, kind="B",
-          note="用于 D25 = MAX(D24*0.25, H25)；作为半自动输入的国标下限"),
+    Param("edge_min_gb", "换热器设计!H25", "国标边缘距离下限", "m", None, G3, kind="C",
+          derive=lambda c: 0.008, rule="固定默认 0.008 m",
+          note="半自动输入：自动时取 0.008 m，可手动覆盖；用于 D25 = MAX(D24*0.25, H25) 的国标下限"),
 ]
 
 BY_KEY = OrderedDict((p.key, p) for p in PARAMS)
@@ -246,6 +251,7 @@ EXCEL_BASELINE = OrderedDict([
     ("t1", 32.0), ("t2_spec", 37.0),
     ("dP_i_allow", 50.0), ("dP_o_allow", 20.0),
     ("shell_dn", 150), ("shell_wall", 0.005), ("baffle_pitch", 0.074),
+    ("passes", 1),
     ("tube_pitch", 0.025), ("edge_distance", 0.008),
     ("baffle_cut", 25.0), ("tube_wall", 0.002),
     ("corrosion_allow", 2.0), ("weld_eff", 0.85),
@@ -267,6 +273,8 @@ ENGINE_CONSTANTS = OrderedDict([
     # 工艺冗余 / 前置后置分流
     ("FLOW_MARGIN",             1.1),   # 只乘在流量上（碱液 D19、氢气 D23）
     ("PREPOST_DIVISOR",         2.0),   # layout=2 时废热减半
+    ("XI_ONE_PASS",             1.5),   # 单管程管程压降进出口局部阻力（原表 C15 内嵌 1.5）
+    ("XI_TWO_PASS",             4.0),   # 双管程回弯局部阻力系数 ξ（文档取 3~4，取 4）
     # 列管长度迭代（总页 D36）
     ("AREA_MARGIN",             0.20),
     ("L_DAMPING",               0.7),

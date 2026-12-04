@@ -226,9 +226,11 @@ def _row(case: int, f: float, b: dict, st: dict,
     ah = st["K.C32"]
     R_foul = b["R_foul"]
     dTm, A_design = b["dTm"], b["A_design"]
+    is_base = abs(f - base_f) < 1e-12
 
     if mode == "linked":
         # 版B：两侧 α 都随流量联动，总 K 直接取引擎 K.C36（本轮前馈自洽）
+        # 引擎 C13 已改为固定端点线性插值、全 Re 连续，无需二次平滑
         ai = st["K.C13"]
         K_new = st["K.C36"]
         Wc = st["S.D65"]
@@ -273,7 +275,7 @@ def _row(case: int, f: float, b: dict, st: dict,
         ("margin_pct", margin),
         ("margin_delta", margin - b["margin0"]),
         ("verdict", _verdict(margin)),
-        ("is_base", abs(f - base_f) < 1e-12),
+        ("is_base", is_base),
         ("Ti_converged", Ti_ok),
         ("Ti_iters", Ti_iters),
     ])
@@ -381,7 +383,9 @@ def analyze(cases=(1, 2, 3), factors=DEFAULT_FACTORS, base_factor=None,
             "冷却水流量 Wc(f) = Q(f)/(cpc·Δt) 随热负荷同比联动；管程 αi(f) 随 Wc 重算（K.C5→C10→C11→C13）。",
             "壳程 α_hot(f) 随热流体流量重算；两侧 α 与污垢/管壁热阻在同一轮前馈里自洽刷新，总 K 直取引擎 K.C36。",
             "A_req(f) = Q(f)/(K(f)·ΔTm)，与引擎 S.D72 同口径；热平衡严格成立。",
-            "低系数下 Wc 大幅下降可能使管程 Re 掉入层流/过渡区，αi 骤降导致 K 降得比 Q 快、冗余出现非单调，属真实物理现象。",
+            "【管程 αi 固定端点线性插值】引擎 K.C13 已放弃原三段硬切换，统一改为：Re<2300 走层流 Sieder-Tate；"
+            "2300≤Re≤10000 在固定端点 Nu_lam_2300 与 Nu_turb_10000 间按 w=(Re−2300)/(10000−2300) 线性插值；"
+            "Re>10000 走 Gnielinski（与端点同式）。设计阶段与本多工况校核共用同一公式，全 Re 连续、无台阶。",
         ]
     notes += [
         "面积冗余 = (A_design/A_req − 1)×100，与原表 总页!D74 / 换热器设计!D42 同口径。",

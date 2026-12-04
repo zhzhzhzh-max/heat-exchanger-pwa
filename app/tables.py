@@ -190,12 +190,12 @@ def recommend_baffle_pitch(shell_dn, shell_wall):
     return 0.5 * (vlookup("管路表格", shell_dn, 2) - 2 * shell_wall)
 
 
-def tube_count(shell_dn, tube_dn, arrangement):
+def tube_count_lookup(shell_dn, tube_dn, arrangement):
+    """【历史/对照】旧查表法：INDEX(最大列管数量, MATCH, MATCH)。
+    现产品默认改走 tube_count() 格点程序计算；此函数保留供回归对比。
     """
-    复刻 总页!D25：INDEX(最大列管数量, MATCH(shell_dn,...), MATCH(标签,...))
-    标签 = ("14管" if tube_dn==10 else "18管") + "-" + ("三角" if arrangement==1 else "正方")
-    """
-    label = ("14管" if tube_dn == 10 else "18管") + "-" + ("三角" if arrangement == 1 else "正方")
+    tube_label = {10: "14管", 15: "18管", 20: "25管"}.get(tube_dn, "18管")
+    label = tube_label + "-" + ("三角" if arrangement == 1 else "正方")
     hdr = _rows("最大列管数量")[0]
     try:
         ci = hdr.index(label)
@@ -207,9 +207,46 @@ def tube_count(shell_dn, tube_dn, arrangement):
     return 0
 
 
+def tube_count(Di, d_out, pt, b3, mode, passes=1, lane_extra=0.0):
+    """【第 4 步·程序布管】按格点法计算最大列管数（用户 2026-12-04 文档3）。
+
+    全部长度单位统一为 mm：
+      Di       壳体内径
+      d_out    换热管外径
+      pt       正常管心距
+      b3       最外层管外缘至壳体内壁距离（= 边缘距离 edge_distance）
+      mode     1=正三角形，2=正方形
+      passes   1=单管程，2=双管程（默认 1）
+      lane_extra 双管程隔板槽额外管心距（默认 0）
+    返回满足 sqrt(x²+y²)<=R 且（单程 或 |x|>=half_lane）的管心格点总数。
+      R = (Di - 2*b3 - d_out)/2
+      half_lane = (pt + lane_extra)/2 （双管程），否则 0
+    正方形格点 x=i*pt, y=j*pt；正三角 x=i*pt+dx, y=j*pt*sqrt(3)/2，
+      dx=0(j 偶) 或 pt/2(j 奇)。
+    """
+    if pt <= 0 or Di <= 0:
+        return 0
+    R = (Di - 2 * b3 - d_out) / 2
+    if R <= 0:
+        return 0
+    half_lane = (pt + lane_extra) / 2 if passes == 2 else 0.0
+    n = int(math.ceil(R / pt)) + 1
+    count = 0
+    for j in range(-n, n + 1):
+        y = j * pt * (math.sqrt(3) / 2 if mode == 1 else 1.0)
+        dx = (pt / 2 if (mode == 1 and j % 2 != 0) else 0.0)
+        for i in range(-n - 1, n + 2):
+            x = i * pt + dx
+            if x * x + y * y <= R * R + 1e-9 and abs(x) >= half_lane - 1e-9:
+                count += 1
+    return count
+
+
 def tie_rod_count(shell_dn, tube_dn):
-    """复刻 总页!D39：拉杆数量表，列名 "10mm"/"12mm" """
-    label = "10mm" if tube_dn == 10 else "12mm"
+    """复刻 总页!D39：拉杆数量表，列名 "10mm"/"12mm"/"16mm"。
+    换热管 DN10/15/20 分别对应拉杆直径 10/12/16 mm（用户最新口径）。
+    """
+    label = {10: "10mm", 15: "12mm", 20: "16mm"}.get(tube_dn, "12mm")
     hdr = _rows("拉杆数量")[0]
     try:
         ci = hdr.index(label)

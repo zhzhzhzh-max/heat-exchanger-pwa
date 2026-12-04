@@ -51,6 +51,7 @@ HEADER_WORDS = {
 # 同行没有标签文字时的兜底（主要是 A 列的判定/说明公式格）
 SPECIAL_LABELS = {
     "H.D4": "电解槽废热（空=自动计算）",
+    "H.D32": "管程数（1 单管程 / 2 双管程）",
     "H.A49": "核验结果总判定",
     "S.A92": "核心校核（总页）",
     "S.A95": "工况说明（工艺提示）",
@@ -145,13 +146,24 @@ def build_cell_meta(spec_path: str = SPEC) -> "OrderedDict[str, dict]":
                 ("expected_fix", fix),
             ])
 
-    # H.D4 在原表是真空单元格，spec 未导出；补一条，保证 state 267 格全覆盖
+    # H.D4 在原表是真空单元格，spec 未导出；补一条，保证 state 268 格全覆盖
     if "H.D4" not in meta:
         meta["H.D4"] = OrderedDict([
             ("key", "H.D4"), ("sheet", "换热器设计"), ("addr", "D4"),
             ("cell", "换热器设计!D4"),
             ("label", SPECIAL_LABELS["H.D4"]), ("unit", "W"),
             ("note", "若为空则按产量自动推算（原表此路不乘 1.1）"),
+            ("formula", ""), ("has_formula", False),
+            ("excel_cached", None), ("excel_kind", "none"),
+            ("expected_fix", ""),
+        ])
+    # H.D32 为新增管程数参数，原表无此格，无缓存基准，保证 state 268 格全覆盖
+    if "H.D32" not in meta:
+        meta["H.D32"] = OrderedDict([
+            ("key", "H.D32"), ("sheet", "换热器设计"), ("addr", "D32"),
+            ("cell", "换热器设计!D32"),
+            ("label", SPECIAL_LABELS["H.D32"]), ("unit", "-"),
+            ("note", "半自动输入：1=单管程（默认）；2=双管程（原表无此格）"),
             ("formula", ""), ("has_formula", False),
             ("excel_cached", None), ("excel_kind", "none"),
             ("expected_fix", ""),
@@ -180,7 +192,7 @@ def _delta(value, cached, kind):
 def _extra_cols(key, value, st):
     """返回 (高精度值, Excel 原判定)，供排查表新增两列使用。
 
-    只对浮点敏感格填内容，其余留空，不挤占 267 行的视觉宽度：
+    只对浮点敏感格填内容，其余留空，不挤占 268 行的视觉宽度：
       * H.D47 / S.D38：端部间距理论值恰为 0.05，2 位小数显示看不出 ±1e-16 抖动
       * H.E47：展示「不加容差」的 Excel 严格判定，与 Python 修正后的判定并列
     """
@@ -201,6 +213,10 @@ def cell_rows(st: dict, meta: dict | None = None, case: int = 1) -> list:
     meta = meta if meta is not None else build_cell_meta()
     rows = []
     for key, value in st.items():
+        # 调试辅助格（如 AUX.C13_* 固定端点插值中间量）仅供排查内核，
+        # 不属于原 Excel 单元格体系，不进逐格排查表、不计入 state 格数。
+        if isinstance(key, str) and key.startswith("AUX."):
+            continue
         m = meta.get(key)
         if m is None:
             pre, addr = key.split(".", 1)

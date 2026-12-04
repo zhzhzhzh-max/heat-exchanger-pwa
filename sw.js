@@ -150,14 +150,28 @@ self.addEventListener("fetch", function (e) {
     return;
   }
 
-  // 页面导航：先探测 GitHub 新版本并按需更新缓存，再给出缓存的 index.html
+  // 页面导航：立即给出页面（网络优先、缓存兜底），绝不阻塞在 14MB 运行时下载上。
+  // 版本检查放到后台异步执行：首次访问时旧逻辑会 await checkUpdate() → prefetch
+  // 14MB 运行时，导致 HTML 迟迟不返回，用户以为「卡在初始化 / 打不开」。
   if (req.mode === "navigate") {
     e.respondWith((async function () {
-      try { await checkUpdate(); } catch (err) { /* 离线用缓存 */ }
+      // 后台更新缓存，不 await、不阻塞本次导航；失败静默回退
+      checkUpdate().catch(function () {});
+      // 页面本体：网络优先（拿到 GitHub 最新版），失败回缓存
+      try {
+        const r = await fetch(req);
+        if (r && r.ok) {
+          const cache = await caches.open(CACHE);
+          await cache.put(INDEX_URL, r.clone());
+          return r;
+        }
+      } catch (err) { /* 离线 / 网络失败 → 走缓存 */ }
       const cache = await caches.open(CACHE);
       const idx = await cache.match(INDEX_URL);
       if (idx) return idx;
-      return await fetch(req); // 缓存也没有 → 直接网络
+      return new Response("页面离线且无缓存，请联网后重试。", {
+        status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
+      });
     })());
     return;
   }

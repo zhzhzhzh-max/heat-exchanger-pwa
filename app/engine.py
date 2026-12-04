@@ -10,7 +10,7 @@
        K = 传热系数计算         T = 温度核验页   H = 换热器设计
   2. 每一格严格按「公式原文」翻译，不做工程修正、不擅自化简。
   3. 循环变量支持外部注入（迭代求解器逐轮传「上一轮」值，忠实 Excel）：
-       L  → S.D36 列管长度（环①；未注入取 FIXED_L=28.96，保证第 2 步验收不变）
+       L  → S.D36 列管长度（环①；未注入取 FIXED_L=35.364 新表基线，保证第 2 步验收不变）
        Ti → K.C50 界面温度（环②，仅工况2；未注入取壳程定性温度 S.D42）
        Tg → T.C16 气相出口温度（环③，仅工况2；未注入则 C15~C36 全 0）
      第 3~4 步由 iteration.solve() 全表刷新迭代，环①/环② 一起收敛；
@@ -31,14 +31,14 @@ from collections import OrderedDict
 from config import get_config, get_constants
 from tables import (
     interp, index_match, vlookup, lookup_shell_recommend,
-    tube_count, tie_rod_count, material_stress, material_lambda,
+    tube_count, tube_count_lookup, tie_rod_count, material_stress, material_lambda,
     xl_round, mround, ceiling, roundup, median3, safe_div, antoine,
 )
 
 PI = math.pi
 
 # 未注入 L 时的默认管长（Excel 收敛态缓存值；第 3 步由迭代求解器接管）
-FIXED_L = 28.96
+FIXED_L = 35.364   # 新表基线收敛管长（旧列管数表为 28.96；仅用于 step2 前馈锚点）
 
 # 工况2 温度核验页 T.C8：含冷凝时单相 ε-NTU 反算 T2 不适用。
 # 第 11 步按用户确认：该项豁免、直接判合格（原表 ⚠️ 提示改为 ✅ 合格）。
@@ -120,6 +120,42 @@ def _ring3(s: dict, Tg: float, const: dict) -> None:
     s["T.C36"] = s["T.C16"] - T2          # 校核：预测 T_g,out − 工艺 T2_spec
 
 
+def lmtd_correction_factor(passes: int, Th_in: float, Th_out: float,
+                           Tc_in: float, Tc_out: float):
+    """温差修正系数 F（1 壳程偶数管程 TEMA E，文档2 解析式）。
+
+    单管程 F=1（纯逆流基准，不做修正）。
+    双管程按 R/P 解析式计算；R≈1 属 0/0 型，用微扰法 R+1e-5 规避除零
+    （用户 2026-12-04 明确：绝不可在 R=1 时直接取 F=1，否则高估温差）。
+
+    返回 (F, R, P)。异常/越界时返回 (1.0, R, P) 兜底，保证不发散。
+    """
+    if passes != 2:
+        return 1.0, 0.0, 0.0
+    dTc = Tc_out - Tc_in
+    dTh = Th_in - Tc_in
+    R = (Th_in - Th_out) / dTc if dTc != 0 else 0.0
+    P = dTc / dTh if dTh != 0 else 0.0
+    Rv = R
+    if abs(R - 1.0) < 1e-5:               # 微扰法：R→1 的 0/0 极限
+        Rv = R + 1e-5
+        if abs(Rv - 1.0) < 1e-12:          # 极端浮点兜底，确保不等于 1
+            Rv = 1.0 + 1e-5
+    try:
+        s3 = math.sqrt(1.0 + Rv * Rv)
+        num = s3 / (1.0 - Rv) * math.log((1.0 - Rv * P) / (1.0 - P))
+        den = math.log((2.0 - P * (1.0 + Rv - s3))
+                       / (2.0 - P * (1.0 + Rv + s3)))
+        F = num / den
+    except (ValueError, ZeroDivisionError, OverflowError):
+        # P 超出 1 壳程偶数管程可达域（ln 负数），公式无实数解。
+        # 按纠错文档精神绝不取 F=1，回退保守值 0.75 并在 AUX 标记越界。
+        return 0.75, R, P
+    if not math.isfinite(F) or F <= 0:
+        return 0.75, R, P
+    return min(F, 1.0), R, P
+
+
 def _build_inputs(cfg: dict) -> dict:
     """把 config 参数摊到带地址的 state 里（H 表输入区 + 派生/引用项）。"""
     s = OrderedDict()
@@ -130,7 +166,7 @@ def _build_inputs(cfg: dict) -> dict:
         "layout": "D12", "dP_i_allow": "D13", "dP_o_allow": "D14",
         "shell_dn": "D18", "shell_wall": "D19", "tube_dn": "D20",
         "baffle_pitch": "D21", "arrangement": "D22", "material": "D23",
-        "tube_pitch": "D24", "edge_distance": "D25",
+        "passes": "D32", "tube_pitch": "D24", "edge_distance": "D25",
         "baffle_cut": "D26", "tube_wall": "D27", "corrosion_allow": "D28",
         "weld_eff": "D29", "Rfi": "D30", "Rfo": "D31",
     }
@@ -151,7 +187,7 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
                  Tg: float | None = None) -> dict:
     """一次前馈计算，返回全部单元格 state（OrderedDict, key='S.D64' 形式）。
 
-    L ：本轮注入的列管长度 S.D36（环①）。None 时取 FIXED_L=28.96。
+    L ：本轮注入的列管长度 S.D36（环①）。None 时取 FIXED_L=35.364。
     Ti：本轮注入的界面温度 K.C50（环②，仅工况2）。
         None 时取壳程定性温度 S.D42 = (T1+T2)/2（用户指定的统一初值）。
     Tg：本轮注入的气相出口温度 T.C16（环③，仅工况2）。
@@ -204,7 +240,23 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
     s["S.D23"] = vlookup("管路表格", g("H.D20"), 2)
     s["S.D24"] = s["S.D23"] - 2 * g("H.D27")
     s["S.D39"] = tie_rod_count(g("H.D18"), g("H.D20"))
-    s["S.D25"] = tube_count(g("H.D18"), g("H.D20"), g("H.D22")) - s["S.D39"]
+    # 【第 4 步·程序布管】tube_count 由查表改为格点计算（全部 mm）
+    _Di_mm = s["S.D22"] * 1000.0                       # 壳体内径
+    _do_mm = s["S.D23"] * 1000.0                       # 管外径
+    _pt_mm = g("H.D24") * 1000.0                       # 管心距
+    _b3_mm = g("H.D25") * 1000.0                       # 边缘距离 b3
+    _mode = int(g("H.D22"))                            # 1 三角 / 2 正方
+    _passes_tc = int(g("H.D32")) if g("H.D32") in (1, 2, 1.0, 2.0) else 1
+    # lane_extra = 壳体推荐壁厚(mm) + 2mm（用户口径）
+    _lane_extra = g("H.D19") * 1000.0 + 2.0
+    _nt_grid = tube_count(_Di_mm, _do_mm, _pt_mm, _b3_mm,
+                          _mode, _passes_tc, _lane_extra)
+    _nt_lookup = tube_count_lookup(g("H.D18"), g("H.D20"), g("H.D22"))
+    s["S.D25"] = _nt_grid - s["S.D39"]
+    s["AUX.Nt_grid"] = _nt_grid       # 程序布管总数（减拉杆前）
+    s["AUX.Nt_lookup"] = _nt_lookup   # 旧查表值（对照）
+    s["AUX.b3_mm"] = _b3_mm
+    s["AUX.lane_extra_mm"] = _lane_extra
     s["S.D26"] = g("H.D24")          # 管心距 pt（半自动输入）
     s["S.D27"] = g("H.D21")          # 折流板间距 B
     s["S.D28"] = g("H.D26")          # 缺口比例 Z
@@ -268,7 +320,15 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
         s["S.D68"] = d1
     else:
         s["S.D68"] = (d1 - d2) / math.log(d1 / d2) if (d1 / d2) > 0 else 0.0
-    s["S.D69"] = 1.0
+    # 【温差修正系数·双管程】单管程 F=1；双管程按 R/P 解析式修正多管程偏离逆流的温差损失
+    _passes_lmtd = int(g("H.D32")) if g("H.D32") in (1, 2, 1.0, 2.0) else 1
+    F_corr, R_val, P_val = lmtd_correction_factor(
+        _passes_lmtd, s["S.D12"], s["S.D13"], s["S.D14"], s["S.D15"])
+    s["S.D69"] = F_corr
+    s["AUX.LMTD_R"] = R_val
+    s["AUX.LMTD_P"] = P_val
+    # 越界标记：F 回退到 0.75 兜底值时提示 P 超出 1 壳程偶数管程可达域
+    s["AUX.LMTD_out_of_range"] = (_passes_lmtd == 2 and abs(F_corr - 0.75) < 1e-12)
     s["S.D70"] = s["S.D68"] * s["S.D69"]
 
     # ==================================================================
@@ -306,7 +366,9 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
                   if den69 else 0.0)                                      # lam_mix
 
     # ---- 一、管程 αi（C4~C16）----
-    s["K.C4"] = s["S.D25"] * PI * s["S.D24"] ** 2 / 4
+    passes = int(g("H.D32")) if g("H.D32") in (1, 2, 1.0, 2.0) else 1
+    # 【双管程】有效流通面积 = 总管截面积 / 管程数；单管程 passes=1 面积不变
+    s["K.C4"] = s["S.D25"] * PI * s["S.D24"] ** 2 / 4 / passes
     s["K.C5"] = s["S.D11"] if s["S.D8"] == 1 else s["S.D65"]
     if s["S.D8"] == 1:
         s["K.C6"] = s["S.D45"] if case == 1 else s["S.D49"]
@@ -326,28 +388,58 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
                   if (s["K.C8"] != 0 and s["K.C7"] != 0) else 0.0)
     Re_i, Pr_i, di = s["K.C11"], s["K.C12"], s["S.D24"]
     L = s["S.D36"]
-    # C13 三段：Re<2300 层流 Sieder-Tate；2300~10000 过渡 Gnielinski；>10000 湍流 D-B
+    lam_i, nt = s["K.C8"], s["S.D25"]
+    # ---- 管程 αi：固定端点线性插值（彻底放弃原三段硬切换，全阶段统一）----
+    # 辅助单元格（只依赖当前工况 Pr / di / L / 管数，与 Re 无关，故端点为固定值）：
+    #   aux.f_10000       = (0.79*LN(10000)-1.64)^-2
+    #   aux.Nu_lam_2300   = Re=2300 代入 Sieder-Tate 层流式
+    #   aux.Nu_turb_10000 = Re=10000、Pr、f_10000 代入 Gnielinski 式
+    # 分段：Re<2300 走层流原公式；2300<=Re<=10000 两端点线性插值；
+    #       Re>10000 走 Gnielinski（与端点同式，保证 Re=10000 处连续）。
+    f_10000 = 1 / (0.79 * math.log(10000) - 1.64) ** 2
+    gz_2300 = 2300 * Pr_i * di / L if L > 0 else 0.0
+    nu_lam_2300 = 1.86 * gz_2300 ** (1 / 3) if gz_2300 > 10 else 3.66
+    geom = (1 + (di / nt) ** (2 / 3)) if nt else 1.0
+    nu_turb_10000 = ((f_10000 / 8) * (10000 - 1000) * Pr_i
+                     / (1 + 12.7 * math.sqrt(f_10000 / 8) * (Pr_i ** (2 / 3) - 1))) * geom
+    aux = OrderedDict([
+        ("Re", Re_i), ("Pr", Pr_i),
+        ("f_10000", f_10000),
+        ("Nu_lam_2300", nu_lam_2300),
+        ("Nu_turb_10000", nu_turb_10000),
+    ])
     if Re_i <= 0 or di <= 0:
-        s["K.C13"] = 0.0
+        nu, aux["w"], aux["band"] = 0.0, 0.0, "invalid"
     elif Re_i < 2300:
         gz = Re_i * Pr_i * di / L
-        if L > 0 and gz > 10:
-            nu = 1.86 * gz ** (1 / 3)
-        else:
-            nu = 3.66
-        s["K.C13"] = nu * s["K.C8"] / di
-    elif Re_i < 10000:
+        nu = 1.86 * gz ** (1 / 3) if (L > 0 and gz > 10) else 3.66
+        aux["w"], aux["band"] = 0.0, "laminar"
+    elif Re_i <= 10000:
+        w = (Re_i - 2300) / (10000 - 2300)
+        nu = (1 - w) * nu_lam_2300 + w * nu_turb_10000
+        aux["w"], aux["band"] = w, "linear"
+    else:
         f = 1 / (0.79 * math.log(Re_i) - 1.64) ** 2
         nu = ((f / 8) * (Re_i - 1000) * Pr_i
-              / (1 + 12.7 * math.sqrt(f / 8) * (Pr_i ** (2 / 3) - 1)))
-        nu *= (1 + (di / s["S.D25"]) ** (2 / 3))
-        s["K.C13"] = nu * s["K.C8"] / di
-    else:
-        nn = 0.3 if g("H.D6") == 1 else 0.4
-        s["K.C13"] = 0.023 * Re_i ** 0.8 * Pr_i ** nn * s["K.C8"] / di
+              / (1 + 12.7 * math.sqrt(f / 8) * (Pr_i ** (2 / 3) - 1))) * geom
+        aux["w"], aux["band"] = 1.0, "turbulent"
+    aux["Nu"] = nu
+    s["K.C13"] = nu * lam_i / di if di > 0 else 0.0
+    # 辅助格落库（仅供排查/调试，不进正式界面、不参与 Excel 逐格对齐）
+    for _k, _v in aux.items():
+        s["AUX.C13_" + _k] = _v
     s["K.C14"] = 0.3164 / Re_i ** 0.25 if Re_i > 0 else 0.0
-    s["K.C15"] = (((s["K.C14"] * L / di + 1.5) * s["K.C6"]
+    # 【管程压降·双管程改造】ΔPt = Np·(f·L/di + ξ)·ρ·u实际²/2
+    #   单管程：Np=1、ξ=1.5，与原表 (λL/di+1.5)ρu²/2 完全一致；
+    #   双管程：Np=2、ξ=4（回弯局部阻力），u 用与传热相同的实际流速（面积已减半→加倍）。
+    #   按用户 2026-12-04 纠错：压降必须用实际流速，不用单管程基准流速；公式去掉 Ft。
+    xi_pass = const["XI_ONE_PASS"] if passes == 1 else const["XI_TWO_PASS"]
+    np_pass = passes
+    s["K.C15"] = ((np_pass * (s["K.C14"] * L / di + xi_pass) * s["K.C6"]
                    * s["K.C10"] ** 2 / 2) / 1000) if (di > 0 and s["K.C10"] != 0) else 0.0
+    s["AUX.passes"] = passes
+    s["AUX.Xi_pass"] = xi_pass
+    s["AUX.Np_pass"] = np_pass
     s["K.C16"] = s["K.C7"]              # 壁温粘度默认=主体粘度
 
     # ---- 二、壳程 αo（Kern，C18~C29）----
