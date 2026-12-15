@@ -23,6 +23,11 @@ input.auto{background:#f3f7f3}
 .hint{font-size:12px;color:#999;margin-top:3px;line-height:1.4}
 .auto-line{float:right;font-weight:normal;font-size:12px;color:#666}
 .auto-line input{vertical-align:-2px;margin-right:2px}
+.wbox{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+.wbox input.w-input{width:52px;padding:4px;text-align:right;font-size:13px}
+.wbox input.w-input:disabled{background:#f3f7f3;color:#888}
+.w-auto{display:inline-flex;align-items:center;gap:2px;margin-left:8px;font-size:12px;color:#666;white-space:nowrap}
+.w-auto input{vertical-align:-2px}
 button{background:#4CAF50;color:#fff;padding:10px 15px;border:none;border-radius:4px;cursor:pointer;font-size:16px}
 button:hover{background:#45a049}
 button.small{padding:4px 9px;font-size:12px;background:#f4f4f4;color:#333;border:1px solid #ddd}
@@ -109,7 +114,7 @@ if ('serviceWorker' in navigator) {
       <span class="status" id="status">就绪</span>
     </div>
 
-    <details id="help" open>
+    <details id="help">
       <summary>使用说明：自动 / 半自动 / 基础 / 矩阵计算</summary>
       <dl class="help">
         <dt>基础输入</dt>
@@ -121,7 +126,7 @@ if ('serviceWorker' in navigator) {
         <dt>矩阵计算</dt>
         <dd>勾选后一次性算出「壳径档位 × 折流板间距档位」的方案矩阵。壳径处于自动态时，在推荐值上下各取 2 档（共 5 个，库内标准 DN 有限，碰到顶/底就截止）；手动选了 DN 则只算这 1 档。折流板间距自动态按 <b>0.3 / 0.5 / 1 / 1.5 / 2 / 2.5 / 3 / 4 × 壳体内径</b>，手动态按 <b>0.3 / 0.5 / 1 / 2 / 2.5 / 3 / 4 × 输入值</b>。</dd>
         <dd class="lim">折流板间距下限 = MAX(0.2 × 壳体内径, 0.05 m)，候选值低于下限则按下限计算；上限 = MIN(5 × 壳体内径, 无支撑跨距)，超出上限的档位不计算。上下限按每行 DN 与壁厚分别重算。</dd>
-        <dd>矩阵每个格子只跑当前所选工况。点击格子可查看该方案的完整设计结果与核验结果；全部有效结果另按设计换热面积升序排列。</dd>
+        <dd>矩阵每个格子只跑当前所选工况。点击格子可查看该方案的完整设计结果与核验结果；全部有效结果先按振动硬判据（GB/T 151-2026 附录C）淘汰高风险方案，再按综合评分降序排列（不合格方案不参与排序）；评分标准与权重见表上方「评分标准与权重」（默认折叠）。</dd>
       </dl>
     </details>
   </section>
@@ -144,7 +149,18 @@ if ('serviceWorker' in navigator) {
 
 <script>
 /* ---------------- 正式界面：只展示业务参数与结果，无表内地址/公式/中间量 ---------------- */
-var SCHEMA=null, MATRIX=null, LAST=null, caseVal=1, deriveTimer=null;
+var SCHEMA=null, MATRIX=null, LAST=null, caseVal=1, deriveTimer=null, W_MANUAL={};
+/* 评分权重：W_MANUAL 保存用户手动改过的百分比原值（未归一化），key→number；
+   没进这个表的项即「自动」，用后端默认权重。勾选自动=删除该项，改值=写入该项。 */
+var W_KEYS=['aspect','area','pressure','velocity','economy'];
+function collectWeights(){
+  var out={}, any=false;
+  W_KEYS.forEach(function(k){
+    var v=W_MANUAL[k];
+    if(v!==undefined&&v!==null&&!isNaN(v)){ out[k]=v/100; any=true; }
+  });
+  return any?out:null;
+}
 
 /* 每项输入只说明「上下限 / 可选值」，不出现 Excel 相关内容 */
 var RANGE={
@@ -319,7 +335,7 @@ function calc(){
   $("#output").innerHTML='<div class="loading">正在计算，请稍候…</div>';
   fetch(matrixOn?"/api/matrix":"/api/result",{
     method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({case:p.case,params:p.params,constants:{},with_cases:false})
+    body:JSON.stringify({case:p.case,params:p.params,constants:{},with_cases:false,weights:collectWeights()})
   }).then(function(r){return r.json();}).then(function(j){
     if(!j||j.ok===false){setStatus("计算失败","err");$("#output").innerHTML=
       '<div class="banner bad">'+esc((j&&j.error)||"未知错误")+'</div>';return;}
@@ -430,13 +446,32 @@ function renderMatrix(m){
     html+='</tr>';
   });
   html+='</tbody></table></div>';
-  html+='<h3>全部结果 · 按设计换热面积升序</h3>';
+  /* 评分标准与权重：默认折叠隐藏，用户需要时展开查看 */
+  if(m.scoring){
+    var sc=m.scoring, crit=sc.criteria||{}, wts=sc.weights||{}, src=sc.weight_sources||{};
+    var order=['aspect','area','pressure','velocity','economy'];
+    var rows=order.map(function(k){if(!crit[k])return '';var cc=crit[k];
+      var dir=cc.direction==='range'?('目标 '+cc.low+'~'+cc.high):(cc.direction==='min'?'越小越好':'越大越好');
+      var auto=(W_MANUAL[k]===undefined);
+      var manual=W_MANUAL[k];
+      var w=(manual!==undefined?Number(manual):Number(wts[k]||0)*100).toFixed(0);
+      var box='<span class="wbox"><input type="text" class="w-input" data-wkey="'+k+'" value="'+w+'"'+(auto?' disabled':'')+' size="4">%</span>'+
+              '<label class="w-auto"><input type="checkbox" class="w-chk" data-wkey="'+k+'"'+(auto?' checked':'')+'> 自动</label>';
+      return '<tr><td>'+esc(cc.name)+'</td><td>'+esc(dir)+'</td><td class="num">'+box+'</td><td>'+esc(cc.desc||'')+'</td></tr>';}).join('');
+    html+='<details id="score-criteria"><summary>评分标准与权重</summary>'+
+          '<div class="hint">综合分 = 100 × Σ(权重 × 单项得分)，单项在同一批合格方案内归一化；振颤作硬判据先行淘汰、不计分。勾选「自动」用默认权重；取消勾选可手动改数值，改完点下方按钮按新权重重新排序（自动归一化到 100%）。</div>'+
+          '<table><thead><tr><th>指标</th><th>方向</th><th>权重（可改 · 勾选自动则用默认）</th><th>说明</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+          '<div style="margin:8px 0"><button class="small" id="btn-apply-weights" onclick="applyWeights()">按当前权重重新排序</button></div></details>';
+  }
+  html+='<h3>合格方案 · 按综合评分降序（不合格方案不参与排序）</h3>';
   html+='<table id="sorted-list"><thead><tr><th>#</th><th>壳径 DN</th><th>B 系数</th><th>B (m)</th>'+
-        '<th>换热面积 (m²)</th><th>校验</th><th>操作</th></tr></thead><tbody>';
+        '<th>换热面积 (m²)</th><th>综合分</th><th>校验</th><th>操作</th></tr></thead><tbody>';
   m.sorted.forEach(function(c,i){
+    var vd=(c.vib_ok===false)?' <span class="bad-mark">振颤</span>':'';
     html+='<tr><td>'+(i+1)+'</td><td>DN'+esc(c.dn)+'</td><td>'+esc(c.label)+'</td>'+
           '<td class="num">'+esc(fmt(c.b))+'</td><td class="num">'+esc(fmt(c.area))+'</td>'+
-          '<td class="'+(c.ok?"ok-mark":"bad-mark")+'">'+(c.ok?"合格":"不合格 "+c.bad_count+" 项")+'</td>'+
+          '<td class="num"><b>'+(c.score!=null?Number(c.score).toFixed(1):'-')+'</b></td>'+
+          '<td class="'+(c.ok?"ok-mark":"bad-mark")+'">'+(c.ok?"合格":"不合格 "+c.bad_count+" 项")+vd+'</td>'+
           '<td><button class="small" onclick="openCell(\''+esc(c.id)+'\')">查看详情</button></td></tr>';
   });
   html+='</tbody></table>';
@@ -493,8 +528,27 @@ function openCell(id){
   }).catch(function(e){$("#modal-body").innerHTML='<div class="banner bad">'+esc(e)+'</div>';});
 }
 
+/* ---------------- 评分权重交互 ---------------- */
+/* 勾选「自动」→ 删除手动覆盖；取消勾选 → 记录输入框当前值；
+   直接改输入框 → 写入手动覆盖并取消勾选。改完点「重新排序」按新权重算矩阵。 */
+function onWeightChange(e){
+  var t=e.target, k=t.getAttribute&&t.getAttribute("data-wkey");
+  if(!k||W_KEYS.indexOf(k)<0) return;
+  var row=t.closest("tr"), inp=row&&row.querySelector(".w-input"), chk=row&&row.querySelector(".w-chk");
+  if(t.classList.contains("w-chk")){
+    if(chk.checked){ delete W_MANUAL[k]; if(inp){inp.disabled=true;} }
+    else { var v=inp?Number(inp.value):NaN; W_MANUAL[k]=isNaN(v)?0:v; if(inp)inp.disabled=false; }
+  }else if(t.classList.contains("w-input")){
+    var vv=Number(t.value); W_MANUAL[k]=isNaN(vv)?0:vv;
+    if(chk) chk.checked=false;
+  }
+}
+function applyWeights(){ calc(); }
+
 /* ---------------- 事件绑定 ---------------- */
 $("#btn-calc").addEventListener("click",calc);
+document.addEventListener("change",onWeightChange);
+document.addEventListener("input",onWeightChange);
 $("#form").addEventListener("change",function(e){
   var k=e.target.getAttribute&&e.target.getAttribute("data-key");
   if(e.target.classList.contains("auto-chk")){
