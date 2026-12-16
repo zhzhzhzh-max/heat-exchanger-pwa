@@ -15,7 +15,7 @@
  * （https://<用户>.github.io/<仓库>/）与本地静态服务器两种部署。
  */
 
-const CACHE = "hx-pwa-v2";
+const CACHE = "hx-pwa-v3";
 const BASE = new URL("./", self.registration.scope);
 const VERSION_URL = new URL("./version.json", BASE);
 const INDEX_URL = new URL("./index.html", BASE);

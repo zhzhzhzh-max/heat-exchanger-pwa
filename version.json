@@ -1,6 +1,6 @@
 {
-  "app": "1.1.6",
+  "app": "1.1.7",
   "runtime": "0.27.7",
-  "built": "2026-12-16 10:30 +0800",
-  "note": "app 1.1.6：修复云端评分权重表不显示——sw.js 业务文件更新清单补入 scoring.py/vibration.py（矩阵硬依赖，此前遗漏导致旧缓存缺模块）；缓存名 v1→v2 强制刷新旧缓存。"
+  "built": "2026-12-16 11:10 +0800",
+  "note": "app 1.1.7：修复云端评分表不显示——根因是 GitHub 仓库 app/ 内核未传全（scoring.py/vibration.py 缺失，matrix.py/bridge.py/tables.py/adapter.js 为旧版）。请用补丁包整体覆盖 app/ 目录。"
 }
