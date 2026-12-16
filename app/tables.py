@@ -266,3 +266,15 @@ def material_stress(mat):
 def material_lambda(mat):
     """通用材料物性表 D3(304)=16.2 / D4(316L)=16.3 导热 W/(m·K)"""
     return 16.2 if mat == 1 else 16.3
+
+
+def material_E(mat):
+    """管材弹性模量 E（MPa），GB/T 151 附录C 固有频率计算用。
+    304 / 316L 常温下均取 1.93e5 MPa（工程常用值）。"""
+    return 1.93e5 if mat in (1, 2) else 1.93e5
+
+
+def material_rho(mat):
+    """管材密度 ρs（kg/m³），GB/T 151 附录C 单位管长质量计算用。
+    304=7930 / 316L=7980。"""
+    return 7930.0 if mat == 1 else 7980.0

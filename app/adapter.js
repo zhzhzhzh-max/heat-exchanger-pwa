@@ -78,7 +78,7 @@
       show("正在加载计算程序…");
       var files = ["tables.json", "config.py", "tables.py", "engine.py",
                    "iteration.py", "results.py", "cellmeta.py", "margin.py",
-                   "matrix.py", "bridge.py", "step2_spec.json"];
+                   "matrix.py", "vibration.py", "scoring.py", "bridge.py", "step2_spec.json"];
       for (var i = 0; i < files.length; i++) {
         var f = files[i];
         var r = await nativeFetch("./app/" + f);

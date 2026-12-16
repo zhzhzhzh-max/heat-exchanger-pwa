@@ -140,7 +140,8 @@ def dispatch(path, payload):
     if path == "/api/matrix":
         return build_matrix(case=int(p.get("case", 1)),
                             params=clean_params(p.get("params")),
-                            constants=clean_constants(p.get("constants")))
+                            constants=clean_constants(p.get("constants")),
+                            weights=p.get("weights"))
     if path == "/api/cell_margin":
         case = int(p.get("case", 1))
         ov, cov = clean_params(p.get("params")), clean_constants(p.get("constants"))

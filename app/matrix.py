@@ -40,6 +40,8 @@ from tables import (STD_SHELL_DN, recommend_shell_dn, recommend_shell_wall,
 from iteration import solve
 from results import build_report, CASE_NAMES
 from cellmeta import json_safe
+from vibration import analyze as analyze_vibration, max_pitch
+from scoring import metrics_from_state, score_report
 
 __all__ = ["B_FACTORS_AUTO", "B_FACTORS_MANUAL", "dn_candidates",
            "baffle_geometry", "baffle_candidates", "build_matrix",
@@ -139,8 +141,8 @@ def baffle_candidates(b_auto, b_input, ds, b_min, b_max):
     return out, truncated
 
 
-def _brief(rep):
-    """从完整报告里抽出格子摘要（不含单元格地址）。"""
+def _brief(rep, case=1, wall=0.006):
+    """从完整报告里抽出格子摘要（不含单元格地址）。附振动硬判据与评分指标。"""
     st = rep["state"]
     calc = {r["name"]: r["value"] for r in rep["calculation_results"]}
 
@@ -161,8 +163,27 @@ def _brief(rep):
         ]))
 
     n_bad = int(rep["judgements"]["❌ 不合格数"])
+    # 振动硬判据（GB/T 151-2026 附录 C）：只读 state，不改逐格计算链。
+    vib = analyze_vibration(st, case, None)
+    vib_ok = bool(vib["ok"])
+    # 综合评分所需指标（原值），排序在 build_matrix 统一做（方案池内归一化）
+    metrics = metrics_from_state(st, wall)
     return OrderedDict([
-        ("ok", n_bad == 0),
+        ("ok", n_bad == 0 and vib_ok),
+        ("calc_ok", n_bad == 0),          # 原判定（不含振动）
+        ("vib_ok", vib_ok),               # 振动硬判据
+        ("vibration", OrderedDict([
+            ("ok", vib_ok),
+            ("summary", vib["summary"]),
+            ("V", vib["inputs"]["V"]), ("Vc", vib["Vc"]),
+            ("V_over_Vc", vib["V_over_Vc"]),
+            ("fv_over_f1", vib["fh_freq"]["fv_over_f1"]),
+            ("ft_over_f1", vib["fh_freq"]["ft_over_f1"]),
+            ("y_max_mm", vib["amplitude"]["y_max_mm"]),
+            ("y_allow_mm", vib["amplitude"]["y_allow_mm"]),
+            ("acoustic_risk", vib["acoustic"]["risk"]),
+        ])),
+        ("metrics", metrics),
         ("overall", rep["verification_overall"]),
         ("area", calc.get("换热面积")),
         ("L", calc.get("换热管有效长度 L")),
@@ -190,8 +211,8 @@ def _solve_one(base_ov, const, case, dn, wall, b):
     return build_report(solve(cfg, const))
 
 
-def build_matrix(case=1, params=None, constants=None):
-    """主入口：生成 DN × B 方案矩阵 + 按面积升序清单。
+def build_matrix(case=1, params=None, constants=None, weights=None):
+    """主入口：生成 DN × B 方案矩阵 + 按综合评分排序清单。
 
     params 语义与 /api/derive 一致：半自动项「给了值」= 用户手动锁定，
     「没给值 / null」= 自动态。因此：
@@ -240,19 +261,36 @@ def build_matrix(case=1, params=None, constants=None):
                 ("b", slot["b"]), ("clamped", slot["clamped"]),
                 ("b_min", b_min), ("b_max", b_max),
             ])
-            item.update(_brief(rep))
+            item.update(_brief(rep, case=case, wall=wall))
             cells.append(item)
             grid_row.append(item["id"])
         rows[r]["grid"] = grid_row
 
-    # 排序清单只带定位与关键数值，不重复携带整格详情，保持响应轻量
-    sorted_cells = [OrderedDict([
-        ("id", c["id"]), ("dn", c["dn"]), ("label", c["label"]),
-        ("b", c["b"]), ("area", c["area"]), ("ok", c["ok"]),
-        ("bad_count", c["bad_count"]), ("row", c["row"]), ("col", c["col"]),
-    ]) for c in sorted(
-        (c for c in cells if isinstance(c.get("area"), (int, float))),
-        key=lambda c: c["area"])]
+    # ---- 综合评分排序：仅合格方案参与 ----
+    # 振动硬判据或设计判定任一不合格 → 不进入评分池、不参与排序；
+    # 评分池内归一化也只针对合格方案，避免不合格项拉偏单项得分。
+    valid = [c for c in cells if isinstance(c.get("area"), (int, float))]
+    qualified = [c for c in valid if c.get("ok")]
+    rank_items = [OrderedDict([
+        ("id", c["id"]), ("ok", c["ok"]), ("metrics", c["metrics"]),
+    ]) for c in qualified]
+    score_rep = score_report(rank_items, weights)
+
+    sorted_cells = []
+    for r in score_rep["ranked"]:
+        c = next((x for x in qualified if x["id"] == r["id"]), None)
+        if c is None:
+            continue
+        sorted_cells.append(OrderedDict([
+            ("id", c["id"]), ("dn", c["dn"]), ("label", c["label"]),
+            ("b", c["b"]), ("area", c["area"]), ("ok", c["ok"]),
+            ("calc_ok", c["calc_ok"]), ("vib_ok", c["vib_ok"]),
+            ("bad_count", c["bad_count"]), ("row", c["row"]), ("col", c["col"]),
+            ("score", round(r["score"], 2)), ("rank", r["rank"]),
+            ("parts", OrderedDict([
+                (k, OrderedDict([("raw", p["raw"]), ("score", round(p["score"], 4))]))
+                for k, p in r["parts"].items()])),
+        ]))
 
     return json_safe(OrderedDict([
         ("ok", True), ("case", case),
@@ -270,6 +308,12 @@ def build_matrix(case=1, params=None, constants=None):
         ("grid", [r["grid"] for r in rows]),
         ("cells", cells),
         ("sorted", sorted_cells),
+        ("scoring", OrderedDict([
+            ("criteria", score_rep["criteria"]),
+            ("weights", score_rep["weights"]),
+            ("weight_sources", score_rep["weight_sources"]),
+            ("note", score_rep["note"]),
+        ])),
         ("stats", OrderedDict([
             ("dn_count", len(dns)), ("factor_count", len(factors)),
             ("total", len(cells)),
@@ -307,21 +351,54 @@ def cell_detail(case=1, params=None, constants=None, dn=None, b=None,
     rep = _solve_one(ov, const, case, dn, w, b)
     st = rep["state"]
 
+    # 振动校核（GB/T 151-2026 附录 C，只读 state）
+    vib = analyze_vibration(st, case, None)
+    # 最大允许震颤折流板间距：其余条件不变时，按同一附录 C 判据扫描出的
+    # 折流板间距上限。用于解释「几何折流板间距合格 / 振动却不合格」的困惑。
+    ds, b_min, b_max = baffle_geometry(dn, w, base["tube_dn"])
+    vp = max_pitch(st, case, None, b_min=b_min, b_max=b_max)
+
+    # 核验结果表追加一行「最大允许震颤折流板间距」，判定沿用振动硬判据：
+    # 当前 B ≤ 上限且当前振动合格 → 合格；否则不合格（范围列给出上限与当前 B）。
+    verification = [_plain(r) for r in rep["verification"]]
+    bv = vp["b_vib_max"]
+    verification.append(OrderedDict([
+        ("name", "最大允许震颤折流板间距"),
+        ("value", round(bv, 4) if bv is not None else None),
+        ("unit", "m"),
+        ("judge", "✅ 合格" if vib["ok"] else "❌ 振颤超限"),
+    ]))
+
+    # 不合格项明细：振动硬判据不合格时追加一条，避免「0 项不合格却标振颤」。
+    jdetail = [OrderedDict([
+        ("name", JUDGE_NAME.get(j["key"], "其他核验项")),
+        ("group", j["group"]),
+        ("value", j["value"]), ("pass", j["pass"]),
+    ]) for j in rep["judgements"]["明细"]]
+    n_bad_base = int(rep["judgements"]["❌ 不合格数"])
+    if not vib["ok"]:
+        jdetail.append(OrderedDict([
+            ("name", "振动校核（GB/T 151-2026 附录C）"),
+            ("group", "振动硬判据"),
+            ("value", vib["summary"]), ("pass", False),
+        ]))
+        n_bad_total = n_bad_base + 1
+    else:
+        n_bad_total = n_bad_base
+
     detail = OrderedDict([
         ("ok", True), ("case", case), ("dn", dn), ("b", b), ("wall", w),
-        ("ds", baffle_geometry(dn, w, base["tube_dn"])[0]),
+        ("vibration", vib),
+        ("vib_pitch", vp),
+        ("ds", ds),
         ("design", [_plain(r) for r in rep["calculation_results"]]),
-        ("verification", [_plain(r) for r in rep["verification"]]),
+        ("verification", verification),
         ("overall", rep["verification_overall"]),
         ("summary_overall", rep["summary_overall"]),
         ("judgements", OrderedDict([
-            ("明细", [OrderedDict([
-                ("name", JUDGE_NAME.get(j["key"], "其他核验项")),
-                ("group", j["group"]),
-                ("value", j["value"]), ("pass", j["pass"]),
-            ]) for j in rep["judgements"]["明细"]]),
+            ("明细", jdetail),
             ("通过数", rep["judgements"]["✅ 通过数"]),
-            ("不合格数", rep["judgements"]["❌ 不合格数"]),
+            ("不合格数", n_bad_total),
             ("总体结论", rep["judgements"]["总体结论"]),
         ])),
         ("meta", OrderedDict([
