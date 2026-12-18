@@ -1,6 +1,6 @@
 {
-  "app": "1.1.7",
+  "app": "1.1.8",
   "runtime": "0.27.7",
-  "built": "2026-12-16 11:10 +0800",
-  "note": "app 1.1.7：修复云端评分表不显示——根因是 GitHub 仓库 app/ 内核未传全（scoring.py/vibration.py 缺失，matrix.py/bridge.py/tables.py/adapter.js 为旧版）。请用补丁包整体覆盖 app/ 目录。"
+  "built": "2026-12-16 12:10 +0800",
+  "note": "app 1.1.8：修正振动校核无支撑跨距口径——弓形折流板窗口区管子每隔一块板支撑一次，无支撑跨距由 B 改为 2B（GB/T 151 附录C最不利口径），fn 降为 1/4、判据更保守。"
 }

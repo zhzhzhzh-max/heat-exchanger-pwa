@@ -24,6 +24,12 @@
   c   = 1000·sqrt(ps·Z·γ/(ρo(1+k·do²/S²)))          (C-3)
   fs  = n·c/(2D)                                    (C-4)
 
+【无支撑跨距 ℓ 的关键口径】GB/T 151 附录 C：弓形折流板窗口区（切缺区）
+内的换热管每隔一块折流板才被支撑一次，其无支撑跨距取 **2×折流板间距**，
+而非折流板间距本身。位于窗口区的管子跨距最大、固有频率最低、最易振动，
+故校核须按最不利的 ℓ=2B 进行（保守）。本模块以 UNSUPPORTED_SPAN_FACTOR
+统一控制；若确需按实体区（每板均支撑，ℓ=B）评估，可将该系数设为 1。
+
 【精度声明】附录 C 为资料性（推荐性）工程估算法：St/CM/Ce/CL 由曲线图
 线性近似读取，折流板厚度取工程默认，横流速度用壳程错流区平均流速。
 **不是 CFD/流固耦合精确解**，用于方案筛选的保守判据，不替代详细设计。
@@ -49,6 +55,9 @@ Y_LIMIT_RATIO = 0.02        # 振幅上限 y ≤ 0.02·do  (C-26)
 FREQ_CRIT = 0.5             # fv/f1 或 ft/f1 判据阈值  (C.5.1 b/c)
 ACOUSTIC_BAND = (0.8, 1.2)  # 声振频带  (C.5.2 a)
 P_DEFAULT_MPA = 1.6         # 缺 P_total 时的设计压力（绝压 MPa）
+# 弓形折流板窗口区换热管的无支撑跨距系数：ℓ = FACTOR × B。
+# 窗口区管子每隔一块折流板才被支撑，无支撑长度为 2 倍折流板间距（GB/T 151 附录 C）。
+UNSUPPORTED_SPAN_FACTOR = 2.0
 
 # 表 C-2 一端固定一端简支 一阶频率常数 λ1（管板固定 / 折流板简支）
 _LAM1_SPANS = ((1, 15.434), (2, 11.514), (3, 10.631), (4, 10.305),
@@ -134,15 +143,17 @@ def _core(state, case, triangle, rho_o, mu_o, V, do, di, pt, D, B,
     m = mi + ms + mo
 
     # 固有频率 fn  (C-7)
+    # 无支撑跨距 ℓ = 2×折流板间距：弓形折流板窗口区管子每隔一块板才被支撑，
+    # 这是最不利（频率最低）的管段，校核须按此口径，不能直接用 B。
     lam1 = _lambda1(n_spans)
-    l = B                                    # 等跨直管跨距 = 折流板间距
+    l = UNSUPPORTED_SPAN_FACTOR * B          # 无支撑跨距 ℓ = 2B（窗口区最不利）
     E = material_E(mat)                      # MPa
     rad = E * (do ** 4 - di ** 4) / (m * l ** 4) if (m > 0 and l > 0) else 0.0
     fn = 35.33 * lam1 * math.sqrt(rad) if rad > 0 else 0.0
     f1 = fn
 
-    # 对数衰减率 δ  (C-15 气体 / C-16+C-17 液体)
-    lm = B
+    # 对数衰减率 δ  (C-15 气体 / C-16+C-17 液体)：跨距项同样用无支撑跨距 ℓ
+    lm = l
     if gamma is None:                        # 液体
         nu = mu_o / rho_o if rho_o > 0 else 0.0
         Ce = _lerp(sd, _CE_X, _CE_TRI if triangle else _CE_SQ)
@@ -353,6 +364,9 @@ def analyze(state, case, cfg=None, tb=None, ps_mpa=None, gamma=None):
         ("case", case), ("phase_guess", "液体" if case == 1 else "气体"),
         ("do_mm", do * 1000), ("di_mm", di * 1000), ("pt_mm", pt * 1000),
         ("D_mm", D * 1000), ("B_mm", B * 1000), ("n_spans", n_spans),
+        ("span_factor", UNSUPPORTED_SPAN_FACTOR),
+        ("l_unsupported_mm", UNSUPPORTED_SPAN_FACTOR * B * 1000),  # ℓ=2B 窗口区最不利
+        ("span_note", "弓形折流板窗口区管子每隔一块板支撑一次，无支撑跨距 ℓ=2×B"),
         ("arrangement", "正三角30°" if triangle else "正方90°"),
         ("rho_o", rho_o), ("mu_o", mu_o), ("V", V), ("tb_mm", tb * 1000),
         ("ps_mpa", ps_mpa), ("gamma", use_gamma),
