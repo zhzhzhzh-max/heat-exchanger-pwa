@@ -83,22 +83,20 @@ def next_length(st: dict, L_old: float, const: dict) -> float:
     原公式（D36）：
       L* = (1-0.3)*D36 + 0.3*(1+20/100)*D72/(PI()*D23*D25)
       N  = ROUNDUP(L*/D27, 0)
-      IF( (L*-(N-2)*D27)/2 < 0.05 , (N-2)*D27+0.1 , L* )
+      IF( (L*-(N-2)*D27)/2 < 0.05 , (N-2)*D27+0.1 , L* )   ← 已移除抬高分支
       L  = MROUND(上式, 0.002)
+
+    【改动·端距由拆板保证】原表的「端距<0.05 则抬高 L」分支已删除：
+    L 现在只由阻尼迭代 + 面积裕度决定（纯面积口径，不再忽高忽低）。
+    端部间距 ≥50mm 改由 engine.py 布局阶段的「拆折流板」保证——见 S.D37/D38。
     """
-    A_calc, do, Nt, B = st["S.D72"], st["S.D23"], st["S.D25"], st["S.D27"]
-    if A_calc <= 0 or do <= 0 or Nt <= 0 or B <= 0:
+    A_calc, do, Nt = st["S.D72"], st["S.D23"], st["S.D25"]
+    if A_calc <= 0 or do <= 0 or Nt <= 0:
         return L_old          # 无有效目标：不推进，由 solve() 报「无有效解」
     d = const["L_DAMPING"]    # 0.7：旧值权重；(1-d)=0.3 为目标值权重
     L_star = (d * L_old
               + (1 - d) * (1 + const["AREA_MARGIN"]) * A_calc / (PI * do * Nt))
-    N = roundup(L_star / B, 0)
-    end_gap = (L_star - (N - 2) * B) / 2
-    if end_gap < const["END_GAP_MIN_M"]:
-        L_raw = (N - 2) * B + const["END_GAP_FIX_M"]   # 抬高 L 使端距回到 0.05
-    else:
-        L_raw = L_star
-    return mround(L_raw, const["L_MROUND_M"])
+    return mround(L_star, const["L_MROUND_M"])
 
 
 # ---------------------------------------------------------------- 求解器

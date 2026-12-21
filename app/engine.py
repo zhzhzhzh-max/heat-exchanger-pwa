@@ -266,11 +266,23 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
     s["S.D33"] = g("H.D30")          # 管侧污垢 Rfi
     s["S.D34"] = g("H.D31")          # 壳侧污垢 Rfo
     # 折流板数量 / 端部距离：L 由调用方注入（未注入则用第 2 步固定值）
+    # 【端距由拆板保证】L 回归纯面积口径（iteration 已删抬高分支）；
+    # 端部间距 D38=[L-(Nb-1)B]/2 若 <0.05（国标 50mm），每拆一块板 D38 增加 B/2，
+    # 直到 D38≥0.05 或触及下限「最少保留 1 块」。拆到单板仍 <0.05 时不在这里标
+    # 不合格——由 H.E47 判定格自然给出 ❌（D38 仍 <0.05）。
     s["S.D36"] = FIXED_L if L is None else float(L)
-    s["S.D37"] = roundup(s["S.D36"] / s["S.D27"], 0) - 1 if s["S.D27"] > 0 else 0.0
-    s["S.D38"] = (s["S.D27"] *
-                  (1 - (roundup(s["S.D36"] / s["S.D27"], 0)
-                        - s["S.D36"] / s["S.D27"]) / 2)) if s["S.D27"] > 0 else 0.0
+    _min_gap = const.get("END_GAP_MIN_M", 0.05)
+    if s["S.D27"] > 0:
+        _nb = roundup(s["S.D36"] / s["S.D27"], 0) - 1
+        _gap = (s["S.D36"] - (_nb - 1) * s["S.D27"]) / 2
+        while _gap < _min_gap - 1e-12 and _nb > 1:
+            _nb -= 1
+            _gap = (s["S.D36"] - (_nb - 1) * s["S.D27"]) / 2
+        s["S.D37"] = _nb
+        s["S.D38"] = _gap
+    else:
+        s["S.D37"] = 0.0
+        s["S.D38"] = 0.0
 
     # ---- 物性（D42~D58）----
     Tmh = (s["S.D12"] + s["S.D13"]) / 2        # 热侧定性 65

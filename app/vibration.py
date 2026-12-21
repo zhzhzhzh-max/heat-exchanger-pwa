@@ -143,10 +143,20 @@ def _core(state, case, triangle, rho_o, mu_o, V, do, di, pt, D, B,
     m = mi + ms + mo
 
     # 固有频率 fn  (C-7)
-    # 无支撑跨距 ℓ = 2×折流板间距：弓形折流板窗口区管子每隔一块板才被支撑，
-    # 这是最不利（频率最低）的管段，校核须按此口径，不能直接用 B。
+    # 无支撑跨距 ℓ（GB/T 151 附录 C，按折流板数分档 —— 用户口径）：
+    #   Nb≥2：窗口区管子每隔一块板支撑一次 → 窗口段 ℓ_win = 2×折流板间距；
+    #         端部段 ℓ_end = 端部间距 D38；取较长者 ℓ = max(2B, D38)
+    #         （拆板后 D38 可能涨到 >2B，此时端部段成为控制跨距）。
+    #   Nb=1 ：单板，窗口区全程无支撑 → ℓ = 管长 L。
+    #   Nb=0 ：无板，全程无支撑 → ℓ = 管长 L。
     lam1 = _lambda1(n_spans)
-    l = UNSUPPORTED_SPAN_FACTOR * B          # 无支撑跨距 ℓ = 2B（窗口区最不利）
+    L = state.get("S.D36", 0.0) or 0.0        # 两管板间有效管长（m）
+    Nb = int(round(state.get("S.D37", 0) or 0))
+    D38 = state.get("S.D38", 0.0) or 0.0      # 端部间距（m）
+    if Nb >= 2:
+        l = max(UNSUPPORTED_SPAN_FACTOR * B, D38)
+    else:
+        l = L if L > 0 else UNSUPPORTED_SPAN_FACTOR * B
     E = material_E(mat)                      # MPa
     rad = E * (do ** 4 - di ** 4) / (m * l ** 4) if (m > 0 and l > 0) else 0.0
     fn = 35.33 * lam1 * math.sqrt(rad) if rad > 0 else 0.0
@@ -237,7 +247,8 @@ def _core(state, case, triangle, rho_o, mu_o, V, do, di, pt, D, B,
                                    ("y_allow_mm", y_allow * 1000)])),
         ("coeff", OrderedDict([("lambda1", lam1), ("m", m), ("CM", CM), ("St", St),
                                ("delta", delta), ("delta_s", delta_s),
-                               ("Kc", Kc), ("b", b), ("CL", CL), ("CF", CF)])),
+                               ("Kc", Kc), ("b", b), ("CL", CL), ("CF", CF),
+                               ("L_mm", L * 1000), ("l_unsupported_mm", l * 1000)])),
         ("acoustic", OrderedDict([("fs1", fs1), ("fs2", fs2), ("c_sound", c_sound),
                                   ("risk", acoustic), ("detail", acoustic_detail)])),
         ("flags", OrderedDict([("a_fluidelastic", a_flag), ("b_vortex_ratio", b_flag),
@@ -364,9 +375,11 @@ def analyze(state, case, cfg=None, tb=None, ps_mpa=None, gamma=None):
         ("case", case), ("phase_guess", "液体" if case == 1 else "气体"),
         ("do_mm", do * 1000), ("di_mm", di * 1000), ("pt_mm", pt * 1000),
         ("D_mm", D * 1000), ("B_mm", B * 1000), ("n_spans", n_spans),
+        ("L_mm", g("S.D36") * 1000),
         ("span_factor", UNSUPPORTED_SPAN_FACTOR),
-        ("l_unsupported_mm", UNSUPPORTED_SPAN_FACTOR * B * 1000),  # ℓ=2B 窗口区最不利
-        ("span_note", "弓形折流板窗口区管子每隔一块板支撑一次，无支撑跨距 ℓ=2×B"),
+        ("l_unsupported_mm", res["coeff"]["l_unsupported_mm"]),
+        ("span_note",
+         "无支撑跨距按板数：Nb≥2取max(2B,端部距D38)；Nb≤1取管长L"),
         ("arrangement", "正三角30°" if triangle else "正方90°"),
         ("rho_o", rho_o), ("mu_o", mu_o), ("V", V), ("tb_mm", tb * 1000),
         ("ps_mpa", ps_mpa), ("gamma", use_gamma),

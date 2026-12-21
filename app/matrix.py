@@ -163,6 +163,16 @@ def _brief(rep, case=1, wall=0.006):
         ]))
 
     n_bad = int(rep["judgements"]["❌ 不合格数"])
+    # 折流板数分档（用户口径）：Nb=0 无折流板 → 直接判不合格；Nb=1 单板 → 黄色谨慎
+    nb = int(round(st.get("S.D37", 0) or 0))
+    no_baffle = nb <= 0
+    single_baffle = (nb == 1)
+    if no_baffle:
+        bad.append(OrderedDict([
+            ("name", "无折流板"), ("group", "布局"),
+            ("value", nb), ("unit", "块"), ("judge", "❌ 无折流板"),
+        ]))
+        n_bad += 1
     # 振动硬判据（GB/T 151-2026 附录 C）：只读 state，不改逐格计算链。
     vib = analyze_vibration(st, case, None)
     vib_ok = bool(vib["ok"])
@@ -172,6 +182,9 @@ def _brief(rep, case=1, wall=0.006):
         ("ok", n_bad == 0 and vib_ok),
         ("calc_ok", n_bad == 0),          # 原判定（不含振动）
         ("vib_ok", vib_ok),               # 振动硬判据
+        ("nb", nb),                       # 折流板数（布局分档用）
+        ("no_baffle", no_baffle),         # 无折流板 → 红标剔除
+        ("single_baffle", single_baffle), # 单板 → 黄标谨慎（仍算合格、进排序）
         ("vibration", OrderedDict([
             ("ok", vib_ok),
             ("summary", vib["summary"]),
@@ -285,6 +298,7 @@ def build_matrix(case=1, params=None, constants=None, weights=None):
             ("id", c["id"]), ("dn", c["dn"]), ("label", c["label"]),
             ("b", c["b"]), ("area", c["area"]), ("ok", c["ok"]),
             ("calc_ok", c["calc_ok"]), ("vib_ok", c["vib_ok"]),
+            ("nb", c.get("nb")), ("single_baffle", c.get("single_baffle", False)),
             ("bad_count", c["bad_count"]), ("row", c["row"]), ("col", c["col"]),
             ("score", round(r["score"], 2)), ("rank", r["rank"]),
             ("parts", OrderedDict([

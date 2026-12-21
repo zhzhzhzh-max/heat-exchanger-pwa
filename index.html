@@ -47,6 +47,7 @@ tr:nth-child(even) td{background:#fafafa}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
 .ok-mark{color:#2e7d32;font-weight:bold}
 .bad-mark{color:#c0392b;font-weight:bold}
+.warn-mark{color:#b8860b;font-weight:bold}
 .banner{padding:8px 12px;border-radius:4px;margin-bottom:12px;font-size:14px;border:1px solid #ddd;background:#fff}
 .banner.ok{border-color:#b7dfb9;background:#f2fbf3;color:#2e7d32}
 .banner.bad{border-color:#eec3c0;background:#fdf4f3;color:#c0392b}
@@ -59,6 +60,10 @@ table.matrix td.cell .cs{font-size:11px;margin-top:2px}
 table.matrix td.cell.bad{background:#fdf1f0}
 table.matrix td.cell.bad:hover{outline-color:#c0392b}
 table.matrix td.cell.ok{background:#f4fbf5}
+table.matrix td.cell.warn{background:#fff9e6}
+table.matrix td.cell.warn:hover{outline-color:#b8860b}
+table.matrix td.cell .nb-mark{font-size:10px;color:#999;margin-top:1px}
+tr.row-warn{background:#fff9e6}
 table.matrix td.skip{background:#f2f2f2;color:#aaa;text-align:center;font-size:11px}
 table.matrix th.dn{background:#eef4ee;white-space:nowrap}
 details{margin-top:12px;border:1px solid #ddd;border-radius:4px;background:#fff;padding:8px 12px}
@@ -437,11 +442,14 @@ function renderMatrix(m){
       var id=m.grid[ri][ci];
       if(!id){html+='<td class="skip">超上限</td>';continue;}
       var c=byId[id];
-      html+='<td class="cell '+(c.ok?"ok":"bad")+'" onclick="openCell(\''+esc(id)+'\')">'+
+      var cellCls=c.ok?(c.single_baffle?"warn":"ok"):"bad";
+      var nbNote=(c.no_baffle?' · 无折流板':(c.single_baffle?' · 1 个折流板':''));
+      html+='<td class="cell '+cellCls+'" onclick="openCell(\''+esc(id)+'\')">'+
             '<div class="cv">'+esc(fmt(c.area))+' m²</div>'+
             '<div class="cb">B '+esc(fmt(c.b))+' m'+(c.clamped?' · 按下限':'')+'</div>'+
-            '<div class="cs '+(c.ok?"ok-mark":"bad-mark")+'">'+
-              (c.ok?"合格":"不合格 "+c.bad_count+" 项")+'</div></td>';
+            '<div class="nb-mark">'+(c.nb!=null?('板 '+c.nb+nbNote):'')+'</div>'+
+            '<div class="cs '+(c.ok?(c.single_baffle?"warn-mark":"ok-mark"):"bad-mark")+'">'+
+              (c.ok?(c.single_baffle?"谨慎":"合格"):"不合格 "+c.bad_count+" 项")+'</div></td>';
     }
     html+='</tr>';
   });
@@ -468,10 +476,11 @@ function renderMatrix(m){
         '<th>换热面积 (m²)</th><th>综合分</th><th>校验</th><th>操作</th></tr></thead><tbody>';
   m.sorted.forEach(function(c,i){
     var vd=(c.vib_ok===false)?' <span class="bad-mark">振颤</span>':'';
-    html+='<tr><td>'+(i+1)+'</td><td>DN'+esc(c.dn)+'</td><td>'+esc(c.label)+'</td>'+
+    var sb=c.single_baffle?' <span class="warn-mark">1 个折流板 · 谨慎</span>':'';
+    html+='<tr'+(c.single_baffle?' class="row-warn"':'')+'><td>'+(i+1)+'</td><td>DN'+esc(c.dn)+'</td><td>'+esc(c.label)+'</td>'+
           '<td class="num">'+esc(fmt(c.b))+'</td><td class="num">'+esc(fmt(c.area))+'</td>'+
           '<td class="num"><b>'+(c.score!=null?Number(c.score).toFixed(1):'-')+'</b></td>'+
-          '<td class="'+(c.ok?"ok-mark":"bad-mark")+'">'+(c.ok?"合格":"不合格 "+c.bad_count+" 项")+vd+'</td>'+
+          '<td class="'+(c.ok?"ok-mark":"bad-mark")+'">'+(c.ok?"合格":"不合格 "+c.bad_count+" 项")+vd+sb+'</td>'+
           '<td><button class="small" onclick="openCell(\''+esc(c.id)+'\')">查看详情</button></td></tr>';
   });
   html+='</tbody></table>';
