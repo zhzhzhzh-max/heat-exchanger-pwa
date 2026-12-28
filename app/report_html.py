@@ -346,16 +346,25 @@ class _HtmlDoc:
                         render_inline(_renumber_caption(self, caption, "图"))))
 
     # ---- 组装
-    def finish(self, toc=True):
-        cover = ('<div class="page cover-page"><div class="doc-title">%s</div></div>'
-                 % _E(self.title))
-        toc_html = ""
+    def finish(self, toc=True, cover_info=""):
+        title_html = '<div class="doc-title">%s</div>' % _E(self.title)
+        info_html = ('<div class="cover-info">%s</div>' % cover_info) if cover_info else ""
         if toc:
+            # 封面页：大标题 + 项目名称/设备名称/报告日期/计算人，同页；之后才是目录页
+            cover = '<div class="page cover-page">%s%s</div>' % (title_html, info_html)
             lis = "".join('<li><a href="#%s">%s</a></li>'
                           % (a, render_inline(t)) for a, t in self.toc)
             toc_html = ('<div class="page toc-page"><div class="toc-title">目录</div>'
                         '<ul class="toc-list">%s</ul></div>' % lis)
-        content = '<div class="page content-page">%s</div>' % "".join(self.body)
+            content = '<div class="page content-page">%s</div>' % "".join(self.body)
+        else:
+            # 与电脑版一致：不生成目录时不单独设封面页，大标题下直接接封面信息与正文
+            cover = ""
+            toc_html = ""
+            content = ('<div class="page content-page">%s%s%s</div>'
+                       % (title_html.replace('class="doc-title"',
+                                             'class="doc-title doc-title-inline"'),
+                          info_html, "".join(self.body)))
         return (_HTML_HEAD % _E(self.title)) + _TOOLBAR + cover + toc_html + content + \
             "</body></html>"
 
@@ -377,7 +386,11 @@ body { margin: 0; color: #000; background: #e9ecef;
   box-sizing: border-box; box-shadow: 0 2px 12px rgba(0,0,0,.12); }
 .cover-page { min-height: 24cm; }
 .doc-title { font-size: 26pt; font-weight: bold; text-align: center; line-height: 1.5;
-  padding-top: 5cm; }
+  padding-top: 3.5cm; }
+.doc-title-inline { padding-top: 0; margin: 0 0 6pt; }
+.cover-info { margin-top: 1.6em; }
+.cover-info p { text-indent: 0; text-align: left; }
+.doc-title-inline + .cover-info { margin-top: 6pt; }
 h1 { font-size: 16pt; font-weight: bold; margin: 1.1em 0 0.45em; line-height: 1.5;
   break-after: avoid; }
 h2 { font-size: 15pt; font-weight: bold; margin: 0.9em 0 0.35em; line-height: 1.5;
@@ -848,11 +861,13 @@ def render_html(data, calc_by=None, calc_date=None):
     by = calc_by if calc_by is not None else info.get("calc_by", "")
     date = calc_date if calc_date is not None else info.get("calc_date", "")
     doc = _HtmlDoc(title)
-
-    doc.plain("项目名称：" + title)
-    doc.plain("设备名称：" + info["case_name"].split("：")[-1])
-    doc.plain("报告日期：" + str(date))
-    doc.plain("计算人：" + str(by))
+    project = info.get("project_name") or title
+    cover_info = "".join('<p class="plain">%s</p>' % render_inline(x) for x in (
+        "项目名称：" + project,
+        "设备名称：" + (info.get("device_name")
+                          or info["case_name"].split("：")[-1]),
+        "报告日期：" + str(date),
+        "计算人：" + str(by)))
 
     st_raw = data["state"]
     f_raw = data.get("formulas") or {}
@@ -896,13 +911,13 @@ def render_html(data, calc_by=None, calc_date=None):
     _h1(doc, "二、设计输入参数")
     _para(doc, "%s；产量：%s Nm³/h。"
           % (info["case_name"], _fmt(info["production"])))
-    _table(doc, ["参数名称", "符号", "数值", "单位"],
+    _table(doc, ["参数名称", "数值", "单位"],
            [
-               [r"热流体进口温度 $T_1$", "设计值", _n(st.get("T1"), 1), r"$^\circ\mathrm{C}$"],
-               [r"热流体出口温度 $T_{2,\mathrm{spec}}$", "设计值", _n(st.get("T2_spec"), 1), r"$^\circ\mathrm{C}$"],
-               [r"冷却水进口温度 $t_1$", "设计值", _n(st.get("t1"), 1), r"$^\circ\mathrm{C}$"],
-               [r"冷却水出口温度 $t_2$", "设计值", _n(st.get("t2"), 1), r"$^\circ\mathrm{C}$"],
-               [r"热流体质量流量 $m_h$", "设计值", _n(st.get("m_h"), 5), r"$\mathrm{kg/s}$"],
+               [r"热流体进口温度 $T_1$", _n(st.get("T1"), 1), r"$^\circ\mathrm{C}$"],
+               [r"热流体出口温度 $T_{2,\mathrm{spec}}$", _n(st.get("T2_spec"), 1), r"$^\circ\mathrm{C}$"],
+               [r"冷却水进口温度 $t_1$", _n(st.get("t1"), 1), r"$^\circ\mathrm{C}$"],
+               [r"冷却水出口温度 $t_2$", _n(st.get("t2"), 1), r"$^\circ\mathrm{C}$"],
+               [r"热流体质量流量 $m_h$", _n(st.get("m_h"), 5), r"$\mathrm{kg/s}$"],
            ], caption="表 2：流体设计参数")
 
     _table(doc, ["序号", "名称", "单位", "数值"],
@@ -1047,4 +1062,4 @@ def render_html(data, calc_by=None, calc_date=None):
     _para(doc, "最终判定：%s（不合格项 %d 项）"
           % (fsummary, fjudge), bold=True)
 
-    return doc.finish(toc=bool(data.get("toc", True)))
+    return doc.finish(toc=bool(data.get("toc", True)), cover_info=cover_info)

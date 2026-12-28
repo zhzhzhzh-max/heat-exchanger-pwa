@@ -26,6 +26,9 @@
       manual_nt: manualNt, manual_L: manualL,
       calc_by: $("#rep-by").value.trim(),
       calc_date: $("#rep-date") ? $("#rep-date").value : "",
+      report_title: $("#rep-title") ? $("#rep-title").value.trim() : "",
+      project_name: $("#rep-proj") ? $("#rep-proj").value.trim() : "",
+      device_name: $("#rep-dev") ? $("#rep-dev").value.trim() : "",
       toc: $("#rep-toc").checked,
       with_matrix: !!(window.LAST && window.LAST.matrix)
     };

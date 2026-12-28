@@ -95,7 +95,7 @@ def main():
         check("PWA 页面含预览报告按钮与完整报告选项",
               'id="btn-report"' in b and '预览报告' in b
               and all(('id="%s"' % k) in b for k in
-                      ("report-opts", "rep-date", "rep-by", "rep-step", "rep-mode",
+                      ("report-opts", "rep-title", "rep-proj", "rep-dev", "rep-date", "rep-by", "rep-step", "rep-mode",
                        "rep-nt", "rep-L", "rep-norm", "rep-toc"))
               and 'src="./app/preview.js"' in b
               and "previewReport" not in jb[-1])
@@ -380,6 +380,15 @@ def main():
     check("矩阵开启时报告含推荐方案与候选方案表",
           "一、推荐方案" in _rh2["html"] and "候选方案比较" in _rh2["html"]
           and '<div class="page toc-page">' not in _rh2["html"])
+    check("不生成目录时大标题与正文同页（无独立封面页）",
+          '<div class="page cover-page">' not in _rh2["html"]
+          and '<div class="doc-title doc-title-inline">' in _rh2["html"]
+          and '<div class="page content-page"><div class="doc-title doc-title-inline">'
+              in _rh2["html"])
+    check("有目录时保留封面页与目录页",
+          '<div class="page cover-page">' in _rh["html"]
+          and '<div class="page toc-page">' in _rh["html"]
+          and '<div class="page content-page">' in _rh["html"])
     _rh3 = bridge.dispatch("/api/report_html", {
         "case": 1, "params": {"shell_dn": 300}, "constants": {},
         "selected": {"dn": 300, "b": 0.16, "wall": None},
@@ -395,6 +404,37 @@ def main():
     check("报告日期可选项（默认当天 / 可指定）",
           "报告日期：2026-12-31" in _rhd["html"]
           and "报告日期：" + datetime.date.today().isoformat() in _rh["html"])
+    _rht = bridge.dispatch("/api/report_html", {
+        "case": 1, "params": {}, "constants": {}, "calc_date": "2026-12-31",
+        "report_title": "自定义大标题", "project_name": "自定义项目名称",
+        "toc": True, "with_matrix": False})
+    check("大标题与项目名称可单独指定（网页报告）",
+          _rht["title"] == "自定义大标题"
+          and "项目名称：自定义项目名称" in _rht["html"]
+          and '<div class="doc-title">自定义大标题</div>' in _rht["html"])
+    _chtml = _rht["html"]
+    _ci = _chtml.find('<div class="page cover-page">')
+    _ce = _chtml.find('<div class="page toc-page">')
+    _cb = _chtml.find('<div class="page content-page">')
+    check("有目录时封面信息与大标题同页（位于目录页之前）",
+          0 <= _ci < _ce < _cb
+          and "项目名称：自定义项目名称" in _chtml[_ci:_ce]
+          and "报告日期：2026-12-31" in _chtml[_ci:_ce]
+          and "项目名称：" not in _chtml[_cb:_cb + 600])
+    _rhdev = bridge.dispatch("/api/report_html", {
+        "case": 1, "params": {}, "constants": {}, "toc": True,
+        "device_name": "自定义设备名称", "with_matrix": False})
+    check("设备名称可单独指定（网页报告，缺省按工况自动生成）",
+          "设备名称：自定义设备名称" in _rhdev["html"]
+          and "设备名称：碱液 - 冷却水（单相显热）" in _rh["html"])
+    _rht2 = bridge.dispatch("/api/report_html", {
+        "case": 1, "params": {}, "constants": {}, "toc": False,
+        "report_title": "自定义大标题", "with_matrix": False})
+    check("无目录时大标题与封面信息直接接正文",
+          '<div class="page cover-page">' not in _rht2["html"]
+          and '<div class="cover-info">' in _rht2["html"]
+          and "项目名称：自定义大标题" in _rht2["html"],
+          "缺省项目名称随大标题")
     check("冗余表含热流体计算温度列与公式",
           _rh["html"].count("热流体计算温度") >= 3
           and 'NTU' in _rh["html"] and 'mtext' in _rh["html"])

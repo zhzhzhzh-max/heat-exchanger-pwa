@@ -121,9 +121,12 @@ if ('serviceWorker' in navigator) {
     </div>
 
     <details id="report-opts" style="margin-top:12px">
-      <summary>报告选项（日期 / 规整 / 计算人 / PDF）</summary>
+      <summary>报告选项（标题 / 项目名称 / 设备名称 / 日期 / 规整 / 计算人 / PDF）</summary>
       <div class="opt-desc" style="margin-top:8px">
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+          <label>报告大标题：<input id="rep-title" type="text" placeholder="留空自动生成" style="width:250px;padding:4px 6px"></label>
+          <label>项目名称：<input id="rep-proj" type="text" placeholder="留空同大标题" style="width:250px;padding:4px 6px"></label>
+          <label>设备名称：<input id="rep-dev" type="text" placeholder="留空按工况自动生成" style="width:220px;padding:4px 6px"></label>
           <label>报告日期：<input id="rep-date" type="date" style="padding:4px 6px"></label>
           <label>计算人：<input id="rep-by" type="text" placeholder="选填" style="width:110px;padding:4px 6px"></label>
           <label>规整步长(m)：<input id="rep-step" type="number" value="0.01" step="0.005" min="0" style="width:74px;padding:4px 6px"></label>

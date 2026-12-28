@@ -333,12 +333,16 @@ def build_report_data(case=1, params=None, constants=None, weights=None,
                       selected=None, normalize_step=DEFAULT_STEP,
                       normalize_mode=DEFAULT_MODE, calc_date=None,
                       calc_by="", with_matrix=True, toc=True,
-                      manual_nt=None, manual_L=None):
+                      manual_nt=None, manual_L=None,
+                      report_title=None, project_name=None, device_name=None):
     """产出报告所需全部结构化数据（纯 JSON 可序列化）。
 
     selected: {"dn":450, "b":1.392, "wall":0.008}；缺省取阵列 Top1。
     normalize_step / normalize_mode: 规整步长与方向；None/0 表示不规整。
     toc: 是否生成目录（False 时大标题下直接接正文）。
+    report_title: 报告大标题，留空使用默认“产量+工况+换热面积计算书”。
+    project_name: 项目名称，留空同大标题（单独填写时独立显示）。
+    device_name: 设备名称，留空按工况自动生成。
     manual_nt / manual_L: 手动指定的列管数与列管总长度（m），优先于自动规整值；
         给定后以此固定几何回代重算整条链与全部核验。
     """
@@ -444,11 +448,23 @@ def build_report_data(case=1, params=None, constants=None, weights=None,
     layout = layout_data(l_st, l_cfg, nt_actual=l_nt)
 
     # ④ 报告基本信息
+    auto_title = "%g标方%s换热面积计算书" % (
+        base["production"], CASE_SHORT.get(case, "换热器"))
+    title = str(report_title).strip() if report_title else ""
+    title = title or auto_title
+    project = str(project_name).strip() if project_name else ""
+    project = project or title
+    case_full = CASE_NAMES.get(case, "未知工况")
+    auto_device = case_full.split("：")[-1]
+    device = str(device_name).strip() if device_name else ""
+    device = device or auto_device
     info = OrderedDict([
         ("case", case),
-        ("case_name", CASE_NAMES.get(case, "未知工况")),
-        ("title", "%g标方%s换热面积计算书"
-         % (base["production"], CASE_SHORT.get(case, "换热器"))),
+        ("case_name", case_full),
+        ("title", title),
+        ("auto_title", auto_title),
+        ("project_name", project),
+        ("device_name", device),
         ("calc_date", calc_date or datetime.date.today().isoformat()),
         ("calc_by", calc_by or ""),
         ("production", base["production"]),

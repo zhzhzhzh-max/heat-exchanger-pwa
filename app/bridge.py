@@ -201,6 +201,9 @@ def dispatch(path, payload):
             normalize_mode=p.get("normalize_mode") or "nearest",
             calc_by=str(p.get("calc_by") or ""),
             calc_date=str(p.get("calc_date") or "") or None,
+            report_title=str(p.get("report_title") or "").strip() or None,
+            project_name=str(p.get("project_name") or "").strip() or None,
+            device_name=str(p.get("device_name") or "").strip() or None,
             toc=bool(p.get("toc", True)),
             with_matrix=bool(p.get("with_matrix", False)),
             manual_nt=manual_nt, manual_L=manual_L)
