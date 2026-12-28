@@ -116,8 +116,30 @@ if ('serviceWorker' in navigator) {
 
     <div class="btn-row">
       <button id="btn-calc">计算</button>
+      <button id="btn-report" style="background:#2a7a3a">预览报告</button>
       <span class="status" id="status">就绪</span>
     </div>
+
+    <details id="report-opts" style="margin-top:12px">
+      <summary>报告选项（日期 / 规整 / 计算人 / PDF）</summary>
+      <div class="opt-desc" style="margin-top:8px">
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+          <label>报告日期：<input id="rep-date" type="date" style="padding:4px 6px"></label>
+          <label>计算人：<input id="rep-by" type="text" placeholder="选填" style="width:110px;padding:4px 6px"></label>
+          <label>规整步长(m)：<input id="rep-step" type="number" value="0.01" step="0.005" min="0" style="width:74px;padding:4px 6px"></label>
+          <label>规整方向：<select id="rep-mode" style="padding:4px 6px">
+            <option value="nearest">就近</option>
+            <option value="up">向上</option>
+            <option value="down">向下</option>
+          </select></label>
+          <label>列管数量(根)：<input id="rep-nt" type="number" min="1" step="1" placeholder="自动" style="width:84px;padding:4px 6px"></label>
+          <label>列管总长度(m)：<input id="rep-L" type="number" min="0.1" step="0.01" placeholder="自动" style="width:84px;padding:4px 6px"></label>
+          <label style="display:flex;align-items:center;gap:4px"><input id="rep-norm" type="checkbox" checked> 启用规整回代重算</label>
+          <label style="display:flex;align-items:center;gap:4px"><input id="rep-toc" type="checkbox" checked> 包含目录</label>
+        </div>
+        <div style="margin-top:6px">报告章节：推荐方案（勾选矩阵计算时）→ 设计输入与计算过程（含公式、管板布管示意图）→ 核验 → 不同工况下冗余计算 → 最终规格输出。点「预览报告」在新窗口查看，右上角「另存为 PDF / 打印」即可保存 PDF 或打印。</div>
+      </div>
+    </details>
 
     <details id="help">
       <summary>使用说明：自动 / 半自动 / 基础 / 矩阵计算</summary>
@@ -154,7 +176,7 @@ if ('serviceWorker' in navigator) {
 
 <script>
 /* ---------------- 正式界面：只展示业务参数与结果，无表内地址/公式/中间量 ---------------- */
-var SCHEMA=null, MATRIX=null, LAST=null, caseVal=1, deriveTimer=null, W_MANUAL={};
+var SCHEMA=null, MATRIX=null, LAST=null, SELECTED_CELL=null, caseVal=1, deriveTimer=null, W_MANUAL={};
 /* 评分权重：W_MANUAL 保存用户手动改过的百分比原值（未归一化），key→number；
    没进这个表的项即「自动」，用后端默认权重。勾选自动=删除该项，改值=写入该项。 */
 var W_KEYS=['aspect','area','pressure','velocity','economy'];
@@ -184,7 +206,8 @@ var RANGE={
   shell_dn:"可选：100 ~ 1200 的标准 DN 档位（库内档位有限）",
   shell_wall:"范围：> 0 m；自动时按 DN 依 GB150 推荐（2 mm 台阶）",
   tube_dn:"可选：10 / 15 / 20",
-  baffle_pitch:"范围：MAX(0.2 × 壳体内径, 0.05) ~ MIN(5 × 壳体内径, 无支撑跨距) m",
+  baffle_pitch:"范围：MAX(0.2 × 壳体内径, 0.05) ~ MIN(5 × 壳体内径, 无支撑跨距) m（B 为折流板中心间距，含一个板厚 tb）",
+  baffle_thickness:"范围：≥ GB/T 151 表 7-29 最小名义厚度；推荐按 DN 分档：<400→4mm、400~900→6mm、≥900→8mm（且取表 7-29 较大值）",
   arrangement:"可选：1 正三角形 / 2 正方形",
   passes:"可选：1 单管程（默认）/ 2 双管程；双管程流速加倍、压降与温差修正按多管程计算",
   material:"可选：1 = 304 / 2 = 316L",
@@ -206,6 +229,7 @@ var CHOICE_LABEL={
   layout:{"1":"1","2":"2"},
   shell_dn:{}, tube_dn:{"10":"DN10 · Φ14","15":"DN15 · Φ18","20":"DN20 · Φ25"},
   arrangement:{"1":"1 · 正三角形","2":"2 · 正方形"},
+  tube_center:{"1":"1 · 中心有管（默认）","2":"2 · 中心空洞"},
   passes:{"1":"1 · 单管程","2":"2 · 双管程"},
   material:{"1":"1 · 304","2":"2 · 316L"}
 };
@@ -336,6 +360,7 @@ function scheduleDerived(){clearTimeout(deriveTimer);deriveTimer=setTimeout(refr
 function calc(){
   var p=currentParams();
   var matrixOn=$("#matrix-on").checked;
+  SELECTED_CELL=null;
   setStatus("计算中…");
   $("#output").innerHTML='<div class="loading">正在计算，请稍候…</div>';
   fetch(matrixOn?"/api/matrix":"/api/result",{
@@ -378,7 +403,9 @@ function marginRowsHtml(rows){
   var list=rows.slice().sort(function(a,b){return a.factor-b.factor;});
   var t='<table><thead><tr><th>工况</th>'+
         '<th>冷却水流量不变 · 面积冗余</th>'+
-        '<th>冷却水随热负荷联动 · 面积冗余</th></tr></thead><tbody>';
+        '<th>冷却水随热负荷联动 · 面积冗余</th>'+
+        '<th>冷却水不变 · 热流体计算温度 (℃)</th>'+
+        '<th>冷却水联动 · 热流体计算温度 (℃)</th></tr></thead><tbody>';
   list.forEach(function(r){
     var pct=Math.round(r.factor*100)+"%";
     var okA=String(r.verdict_A).indexOf("❌")<0, okB=String(r.verdict_B).indexOf("❌")<0;
@@ -386,11 +413,14 @@ function marginRowsHtml(rows){
        '<td class="num '+(okA?"ok-mark":"bad-mark")+'">'+esc(fmt(r.margin_A))+' %'+
          (okA?"":"　不合格")+'</td>'+
        '<td class="num '+(okB?"ok-mark":"bad-mark")+'">'+esc(fmt(r.margin_B))+' %'+
-         (okB?"":"　不合格")+'</td></tr>';
+         (okB?"":"　不合格")+'</td>'+
+       '<td class="num">'+esc(r.T2_A==null?"—":fmt(r.T2_A))+'</td>'+
+       '<td class="num">'+esc(r.T2_B==null?"—":fmt(r.T2_B))+'</td></tr>';
   });
   t+='</tbody></table><div class="hint">'+
      '两列分别是「结构与冷却水流量固定、只更新热流体侧换热系数」和'+
      '「只固定换热器尺寸、冷却水流量与两侧换热系数全部联动」。'+
+     '热流体计算温度按各口径 K(f)、冷却水流量与设计面积由 ε-NTU 反算（工况2 为气相出口 T_g,out）。'+
      '面积冗余 = (设计面积 / 所需面积 − 1) × 100%，判定沿用 5% 合格线；'+
      '110% 为原表 1.1 倍设计基准。</div>';
   return t;
@@ -497,6 +527,7 @@ function openCell(id){
   if(!MATRIX||!LAST) return;
   var byId={}; MATRIX.cells.forEach(function(c){byId[c.id]=c;});
   var c=byId[id]; if(!c) return;
+  SELECTED_CELL={dn:c.dn,b:c.b,wall:c.wall};
   $("#modal-title").textContent="DN"+c.dn+" · "+c.label+" · B "+fmt(c.b)+" m";
   $("#modal-body").innerHTML='<div class="loading">正在读取核验结果…</div>';
   $("#modal").hidden=false;
@@ -588,5 +619,6 @@ fetch("/api/schema").then(function(r){return r.json();}).then(function(j){
   calc();                       // 首屏直接给一次默认结果
 }).catch(function(e){setStatus("元数据加载失败","err");});
 </script>
+<script src="./app/preview.js"></script>
 </body>
 </html>

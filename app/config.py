@@ -81,7 +81,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from tables import (recommend_shell_dn, recommend_shell_wall,
-                    recommend_baffle_pitch)
+                    recommend_baffle_pitch, recommend_baffle_thickness,
+                    min_baffle_thickness)
 
 
 @dataclass(frozen=True)
@@ -156,10 +157,19 @@ PARAMS = [
     Param("baffle_pitch", "换热器设计!D21", "折流板间距 B", "m", None, G2, kind="C",
           derive=lambda c: recommend_baffle_pitch(c["shell_dn"], c["shell_wall"]),
           rule="推荐值 = 0.5 × 壳体内径 D22（随 DN/壁厚随动）",
-          note="半自动输入：默认取推荐值；最小值 MAX(0.05,0.2·D22)、最大值 MIN(5·D22,无支撑跨距)",
+          note="半自动输入：B 为折流板中心间距（含一个板厚 tb）；最小值 MAX(0.05,0.2·D22)、最大值 MIN(5·D22,无支撑跨距)",
           depends=("shell_dn", "shell_wall")),
+    Param("baffle_thickness", "换热器设计!H26", "折流板厚度 tb", "m", None, G2, kind="C",
+          derive=lambda c: recommend_baffle_thickness(c["shell_dn"],
+                                                      c["baffle_pitch"] * 1000.0),
+          rule="推荐值按 DN 分档：<400→4mm，400~900→6mm，≥900→8mm，且不小于 GB/T151 表7-29 在该 B 下的最小名义厚度",
+          note="半自动输入：B 含一个板厚；Kern 法换热计算不计厚度，仅用于端部距离与振动跨距；手动改小到国标最小值以下判不合格",
+          depends=("shell_dn", "baffle_pitch")),
     Param("arrangement", "换热器设计!D22", "管子排列方式", "-", 2, G2, choices=(1, 2),
           note="1=正三角形；2=正方形（影响 Nt 与当量直径 de）"),
+    Param("tube_center", "换热器设计!H27", "管束中心排布", "-", 1, G2, choices=(1, 2),
+          note="1=中心有管（默认格点法）；2=中心空洞（整阵平移使圆心落在正三角边中点，中心无管且对称）；"
+               "手动减少列管数时优先删最外缘管"),
     Param("passes", "换热器设计!D32", "管程数", "-", None, G2, kind="C",
           choices=(1, 2), derive=lambda c: 1, rule="默认单管程 1（可选双管程 2）",
           note="半自动输入：1=单管程（默认）；2=双管程。双管程时管程流通面积减半、流速与 Re 加倍、压降按多管程公式、LMTD 乘温差修正系数 F；布管中心隔板排除半宽由管程数决定"),
@@ -220,7 +230,7 @@ CELL_OF = OrderedDict((p.key, p.cell) for p in PARAMS)
 SEMI_AUTO_KEYS = tuple(p.key for p in PARAMS if p.derive is not None)
 
 # 【第 9b 步】跟「壳体尺寸 DN」直接相关的半自动输入项（依赖链下游）
-DN_DOWNSTREAM_KEYS = ("shell_wall", "baffle_pitch")
+DN_DOWNSTREAM_KEYS = ("shell_wall", "baffle_pitch", "baffle_thickness")
 
 
 def dependency_names(key):

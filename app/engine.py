@@ -33,6 +33,7 @@ from tables import (
     interp, index_match, vlookup, lookup_shell_recommend,
     tube_count, tube_count_lookup, tie_rod_count, material_stress, material_lambda,
     xl_round, mround, ceiling, roundup, median3, safe_div, antoine,
+    min_baffle_thickness,
 )
 
 PI = math.pi
@@ -174,6 +175,8 @@ def _build_inputs(cfg: dict) -> dict:
         s["H." + a] = cfg.get(k)
     # 第 1 表内 H 列辅助常量 / 公式派生
     s["H.H25"] = cfg.get("edge_min_gb", 0.008)
+    s["H.H26"] = cfg.get("baffle_thickness", 0.006)  # 折流板厚度 tb（实际值）
+    s["H.H27"] = cfg.get("tube_center", 1)           # 管束中心排布 1=中心有管 2=中心空洞
     # 总页硬编码/引用常量
     s["S.D10"] = cfg.get("lye_conc", 30)          # 碱液浓度 wt%
     s["S.D16"] = cfg.get("P_total", 1.6)          # 壳程绝对总压 MPa
@@ -184,7 +187,7 @@ def _build_inputs(cfg: dict) -> dict:
 
 def feed_forward(cfg: dict | None = None, const: dict | None = None,
                  L: float | None = None, Ti: float | None = None,
-                 Tg: float | None = None) -> dict:
+                 Tg: float | None = None, nt_override: int | None = None) -> dict:
     """一次前馈计算，返回全部单元格 state（OrderedDict, key='S.D64' 形式）。
 
     L ：本轮注入的列管长度 S.D36（环①）。None 时取 FIXED_L=35.364。
@@ -193,6 +196,8 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
     Tg：本轮注入的气相出口温度 T.C16（环③，仅工况2）。
         None 时温度核验页 C15~C36 全 0（保持第 2~4 步行为不变）；
         由 iteration.solve_ring3() 在主计算收敛后逐轮传入「上一轮 C16」。
+    nt_override：手动指定列管数 S.D25（报告规整用）。None 时按格点法
+        _nt_grid - S.D39 计算；指定后整条链的流通面积、流速、面积等随之重算。
     迭代求解器逐轮把「上一轮 L / Ti / Tg」传进来，等价于 Excel 全表刷新。
     """
     if cfg is None:
@@ -249,11 +254,25 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
     _passes_tc = int(g("H.D32")) if g("H.D32") in (1, 2, 1.0, 2.0) else 1
     # lane_extra = 壳体推荐壁厚(mm) + 2mm（用户口径）
     _lane_extra = g("H.D19") * 1000.0 + 2.0
+    _center_hole = (int(g("H.H27") or 1) == 2)
     _nt_grid = tube_count(_Di_mm, _do_mm, _pt_mm, _b3_mm,
-                          _mode, _passes_tc, _lane_extra)
+                          _mode, _passes_tc, _lane_extra, _center_hole)
+    s["AUX.center_hole"] = _center_hole
     _nt_lookup = tube_count_lookup(g("H.D18"), g("H.D20"), g("H.D22"))
-    s["S.D25"] = _nt_grid - s["S.D39"]
+    _nt_max = _nt_grid - s["S.D39"]   # 当前排布（含中心空洞/管程）最大列管数
+    if nt_override is not None:
+        _ntv = int(nt_override)
+        if _ntv < 1 or _ntv > _nt_max:
+            raise ValueError(
+                "手动列管数 %d 根超出当前布置的最大列管数 %d 根"
+                "（%s，中心%s，格点 %d − 拉杆 %d）；请减小列管数或调整壳径/管心距/排布方式"
+                % (_ntv, _nt_max, "正三角形" if _mode == 1 else "正方形",
+                   "空洞" if _center_hole else "有管", _nt_grid, s["S.D39"]))
+        s["S.D25"] = _ntv
+    else:
+        s["S.D25"] = _nt_max
     s["AUX.Nt_grid"] = _nt_grid       # 程序布管总数（减拉杆前）
+    s["AUX.Nt_max"] = _nt_max         # 格点法允许的最大列管数
     s["AUX.Nt_lookup"] = _nt_lookup   # 旧查表值（对照）
     s["AUX.b3_mm"] = _b3_mm
     s["AUX.lane_extra_mm"] = _lane_extra
@@ -266,23 +285,39 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
     s["S.D33"] = g("H.D30")          # 管侧污垢 Rfi
     s["S.D34"] = g("H.D31")          # 壳侧污垢 Rfo
     # 折流板数量 / 端部距离：L 由调用方注入（未注入则用第 2 步固定值）
-    # 【端距由拆板保证】L 回归纯面积口径（iteration 已删抬高分支）；
-    # 端部间距 D38=[L-(Nb-1)B]/2 若 <0.05（国标 50mm），每拆一块板 D38 增加 B/2，
-    # 直到 D38≥0.05 或触及下限「最少保留 1 块」。拆到单板仍 <0.05 时不在这里标
-    # 不合格——由 H.E47 判定格自然给出 ❌（D38 仍 <0.05）。
+    # 【新口径】B 为折流板中心间距（含一个板厚 tb）；端部距离 g(D38) 为
+    #   管板内表面到最近折流板边缘的净距，几何自洽式：
+    #     L = (Nb-1)·B + tb + 2·g   →   g = [L-(Nb-1)·B-tb]/2
+    #   L 仍由纯面积迭代决定（不抬高），g<0.05 时逐块拆板（每拆一块 g 增 B/2），
+    #   直到 g≥0.05 或触及下限「最少保留 1 块」；仍不足由 H.E47 判定格标 ❌。
+    _tb = max(0.0, float(g("H.H26") or 0.0))
+    s["AUX.tb_mm"] = _tb * 1000.0
     s["S.D36"] = FIXED_L if L is None else float(L)
     _min_gap = const.get("END_GAP_MIN_M", 0.05)
     if s["S.D27"] > 0:
         _nb = roundup(s["S.D36"] / s["S.D27"], 0) - 1
-        _gap = (s["S.D36"] - (_nb - 1) * s["S.D27"]) / 2
+        _gap = (s["S.D36"] - (_nb - 1) * s["S.D27"] - _tb) / 2
         while _gap < _min_gap - 1e-12 and _nb > 1:
             _nb -= 1
-            _gap = (s["S.D36"] - (_nb - 1) * s["S.D27"]) / 2
+            _gap = (s["S.D36"] - (_nb - 1) * s["S.D27"] - _tb) / 2
         s["S.D37"] = _nb
         s["S.D38"] = _gap
     else:
         s["S.D37"] = 0.0
         s["S.D38"] = 0.0
+    # 控制跨距（GB/T 151 附录C，用户口径）：
+    #   Nb>=2：g<=B 时窗区每隔一块板支撑 → 2B；g>B 时端部缺口段控制 → B+g+0.5tb
+    #   Nb<=1：单板/无板全程无支撑 → L
+    _B, _g_end = s["S.D27"], s["S.D38"]
+    if s["S.D37"] >= 2:
+        s["AUX.control_span_m"] = ((_g_end + _B + 0.5 * _tb)
+                                   if _g_end > _B else (2.0 * _B))
+    else:
+        s["AUX.control_span_m"] = s["S.D36"]
+    # 国标表 7-29 的 L 列即「折流板间距」（中心距 B，含一个板厚）；
+    # 有板（含单板）按 B 查表，无板时按整管长 L 保守取值
+    _span_tbl_mm = (_B if s["S.D37"] >= 1 else s["S.D36"]) * 1000.0
+    s["AUX.tb_min_mm"] = min_baffle_thickness(g("H.D18"), _span_tbl_mm)
 
     # ---- 物性（D42~D58）----
     Tmh = (s["S.D12"] + s["S.D13"]) / 2        # 热侧定性 65
@@ -673,6 +708,11 @@ def feed_forward(cfg: dict | None = None, const: dict | None = None,
                   if s["H.D47"] >= 0.05 - const.get("END_GAP_TOL_M", 1e-9)
                   else "❌ 超限")
     s["H.E48"] = "✅ 合格" if s["S.D27"] >= s["S.D79"] else "❌ B过小"
+    # 折流板厚度核验（GB/T 151 表 7-29 最小名义厚度）：tb ≥ 最小值
+    s["H.D49"] = _tb
+    s["H.E49"] = ("✅ 合格"
+                  if _tb * 1000.0 >= s["AUX.tb_min_mm"] - 1e-9
+                  else "❌ 板厚小于国标最小值")
 
     # ---- 推荐值（仅展示，不参与计算）----
     s["H.H18"] = lookup_shell_recommend(g("H.D3"), case)

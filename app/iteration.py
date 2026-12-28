@@ -88,7 +88,8 @@ def next_length(st: dict, L_old: float, const: dict) -> float:
 
     【改动·端距由拆板保证】原表的「端距<0.05 则抬高 L」分支已删除：
     L 现在只由阻尼迭代 + 面积裕度决定（纯面积口径，不再忽高忽低）。
-    端部间距 ≥50mm 改由 engine.py 布局阶段的「拆折流板」保证——见 S.D37/D38。
+    端部距离 g≥50mm（管板至最近折流板边缘净距）改由 engine.py 布局阶段
+    「拆折流板」保证，几何自洽式 L=(Nb-1)B+tb+2g——见 S.D37/D38、AUX.tb_mm。
     """
     A_calc, do, Nt = st["S.D72"], st["S.D23"], st["S.D25"]
     if A_calc <= 0 or do <= 0 or Nt <= 0:

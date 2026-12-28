@@ -55,7 +55,7 @@ import sys
 from collections import OrderedDict
 
 from config import get_config, get_constants, ENGINE_CONSTANTS, validate
-from engine import feed_forward
+from engine import feed_forward, _ring3, _efficiency
 from iteration import solve
 from cellmeta import json_safe
 
@@ -103,6 +103,7 @@ COLUMNS = [
     ("Wc_base",        "基准 Wc（锁定值）",        "kg/s",       "1.1 倍设计值，两版相同",                               "S.D65"),
     ("Q",              "热负荷 Q(f)",              "W",          "S.D64 = f/1.1 × Q(1.1)",                             "S.D64"),
     ("Q_linear",       "Q 线性校验",               "W",          "f/1.1 × Q0，应与 Q 一致",                             "—"),
+    ("T2_calc",        "热流体计算温度",           "℃",          "按本口径 K(f)、Wc 与设计面积由 ε-NTU 反算的出口温度（工况2 为气相出口 T_g,out）", "T.C6"),
     ("u_o",            "壳程流速",                 "m/s",        "K.C25 = W_h/(ρo·Ao)",                                 "K.C25"),
     ("Re_o",           "壳程雷诺数",               "-",          "K.C26",                                               "K.C26"),
     ("Pr_o",           "壳程普朗特数",             "-",          "K.C27，物性不随 f 变",                                 "K.C27"),
@@ -217,9 +218,49 @@ def _verdict(margin_pct: float) -> str:
     return "✅ 合格"
 
 
+def _t_hot_out_single(case: int, st: dict, K: float, Wc: float, A: float) -> float:
+    """单相工况（1/3）：按本口径 K、Wc 与设计面积 ε-NTU 反算热流体出口温度。"""
+    T1, t1 = st["S.D12"], st["S.D14"]
+    cp_h = st["S.D44"] if case == 1 else st["S.D48"]
+    Ch = st["S.D11"] * cp_h
+    Cc = Wc * st["S.D52"]
+    if Ch <= 0 or Cc <= 0 or K <= 0 or A <= 0:
+        return float("nan")
+    Cmin, Cmax = (Ch, Cc) if Ch <= Cc else (Cc, Ch)
+    NTU = K * A / Cmin
+    eps = _efficiency(NTU, Cmin / Cmax, st["S.D9"])
+    Qe = eps * Cmin * (T1 - t1)
+    return T1 - Qe / Ch
+
+
+def _t_gas_out_case2(st: dict, K: float, Wc: float, A: float,
+                     const: dict | None = None) -> float:
+    """工况2 含冷凝：按本口径 K、Wc 与设计面积，用等效 C_h,eff + ε-NTU 迭代气相出口温度。"""
+    const = const or get_constants()
+    s2 = dict(st)
+    s2["K.C36"] = K
+    s2["T.C11"] = Wc * st["S.D52"]
+    s2["T.C12"] = st["S.D11"]
+    s2["T.C13"] = st["K.C67"]
+    s2["T.C14"] = st["S.D57"]
+    Tg = float(const.get("TG0_C", 45.0))
+    out = Tg
+    for _ in range(int(const.get("MAX_ITER", 100))):
+        _ring3(s2, Tg, const)
+        new = s2["T.C16"]
+        if not math.isfinite(new):
+            break
+        if abs(new - Tg) < float(const.get("TOL", 0.001)):
+            return new
+        Tg = new
+        out = new
+    return out
+
+
 def _row(case: int, f: float, b: dict, st: dict,
-         Ti: float, Ti_iters: int, Ti_ok: bool, mode: str) -> OrderedDict:
-    """按指定口径组装一行结果。两版共用同一套 31 列，便于逐列对照。"""
+         Ti: float, Ti_iters: int, Ti_ok: bool, mode: str,
+         const: dict | None = None) -> OrderedDict:
+    """按指定口径组装一行结果。两版共用同一套 32 列，便于逐列对照。"""
     base_f = b["base_factor"]
     scale = f / base_f
     Q = st["S.D64"]
@@ -245,6 +286,9 @@ def _row(case: int, f: float, b: dict, st: dict,
 
     A_req = Q / (K_new * dTm) if (K_new > 0 and dTm > 0) else 0.0
     margin = ((A_design / A_req - 1) * 100) if A_req > 0 else 0.0
+    T2_calc = (_t_gas_out_case2(st, K_new, Wc, A_design, const)
+               if case == 2 else
+               _t_hot_out_single(case, st, K_new, Wc, A_design))
 
     return OrderedDict([
         ("factor", f),
@@ -254,6 +298,7 @@ def _row(case: int, f: float, b: dict, st: dict,
         ("Wc_base", b["Wc0"]),
         ("Q", Q),
         ("Q_linear", scale * b["Q0"]),
+        ("T2_calc", T2_calc),
         ("u_o", st["K.C25"]),
         ("Re_o", st["K.C26"]),
         ("Pr_o", st["K.C27"]),
@@ -355,7 +400,8 @@ def analyze(cases=(1, 2, 3), factors=DEFAULT_FACTORS, base_factor=None,
                 const_f = dict(const_base)
                 const_f[BASE_FACTOR_KEY] = f
                 st, Ti, Ti_iters, Ti_ok = _hot_side(c, cfg, const_f, b)
-            rows.append(_row(c, f, b, st, Ti, Ti_iters, Ti_ok, mode))
+            rows.append(_row(c, f, b, st, Ti, Ti_iters, Ti_ok, mode,
+                             const_base))
         case_blocks.append(OrderedDict([
             ("case", c), ("case_name", CASE_NAMES[c]),
             ("hot_fluid", HOT_FLUID[c]),
@@ -388,6 +434,7 @@ def analyze(cases=(1, 2, 3), factors=DEFAULT_FACTORS, base_factor=None,
             "Re>10000 走 Gnielinski（与端点同式）。设计阶段与本多工况校核共用同一公式，全 Re 连续、无台阶。",
         ]
     notes += [
+        "热流体计算温度 = 按本口径 K(f)、冷却水流量与设计面积由 ε-NTU 反算的热流体出口温度（工况2 为气相出口 T_g,out），基准行与温度核验页一致。",
         "面积冗余 = (A_design/A_req − 1)×100，与原表 总页!D74 / 换热器设计!D42 同口径。",
         "判定沿用原表 E74 的 5% 合格线；<0 表示按该系数的传热能力已不足以支撑缩放后的负荷。",
         "环③（气相出口温度 Tg）仅工况2 校核、不驱动主计算，两版均不参与面积冗余计算。",
@@ -432,6 +479,7 @@ def compare(cases=(1, 2, 3), factors=DEFAULT_FACTORS, base_factor=None,
                 ("factor", rA["factor"]),
                 ("scale", rA["scale"]),
                 ("Q", rA["Q"]),
+                ("T2_A", rA["T2_calc"]), ("T2_B", rB["T2_calc"]),
                 ("Wc_A", rA["Wc"]), ("Wc_B", rB["Wc"]),
                 ("alpha_i_A", rA["alpha_i"]), ("alpha_i_B", rB["alpha_i"]),
                 ("alpha_hot", rA["alpha_hot"]),
@@ -519,15 +567,17 @@ def print_report(rep: OrderedDict) -> None:
               ("✅ 收敛" if b["converged"] else "❌ 未收敛", b["iterations"],
                " | 基准 Ti=%.6f ℃" % b["Ti_fixed"] if blk["case"] == 2 else ""))
         print()
-        hdr = ["f", "W_h", "Wc", "Q(W)", "Re_o", "Re_i", "Kern αo", "α_hot",
+        hdr = ["f", "W_h", "Wc", "Q(W)", "T2'(℃)", "Re_o", "Re_i", "Kern αo", "α_hot",
                "αi", "Ti(℃)", "K_new", "K/K0", "A_req", "A_design", "ΔA(m²)", "冗余%", "判定"]
-        widths = [5, 9, 9, 12, 9, 9, 10, 10, 9, 9, 9, 7, 9, 9, 9, 10, 14]
+        widths = [5, 9, 9, 12, 9, 9, 9, 10, 10, 9, 9, 9, 7, 9, 9, 9, 10, 14]
         print("    " + "".join(h.rjust(w) for h, w in zip(hdr, widths)))
-        print("    " + "-" * 136)
+        print("    " + "-" * 145)
         for r in blk["rows"]:
             vals = [
                 "%.1f" % r["factor"], "%.4f" % r["W_h"], "%.4f" % r["Wc"],
-                "%.1f" % r["Q"], "%.0f" % r["Re_o"], "%.0f" % r["Re_i"],
+                "%.1f" % r["Q"],
+                ("%.3f" % r["T2_calc"]) if math.isfinite(r["T2_calc"]) else "—",
+                "%.0f" % r["Re_o"], "%.0f" % r["Re_i"],
                 "%.2f" % r["alpha_kern"], "%.2f" % r["alpha_hot"],
                 "%.0f" % r["alpha_i"],
                 ("%.3f" % r["Ti"]) if blk["case"] == 2 else "—",

@@ -101,8 +101,9 @@ def schema():
 
 
 def health():
-    return {"ok": True, "version": "12-PWA", "derive_locked": True,
-            "matrix": True, "cell_margin": True, "cells": len(CELL_META),
+    return {"ok": True, "version": "2.2.0-PWA", "derive_locked": True,
+            "matrix": True, "cell_margin": True, "report_html": True,
+            "cells": len(CELL_META),
             "params": len(PARAMS), "sheets": len(SHEET_OF_PREFIX)}
 
 
@@ -178,6 +179,39 @@ def dispatch(path, payload):
                   const_overrides=clean_constants(p.get("constants")) or None)
         return (compare_margin(**kw) if mode == "both"
                 else analyze_margin(mode=mode, **kw))
+    if path == "/api/report_html":
+        from report import build_report_data
+        from report_html import render_html
+        case = int(p.get("case", 1))
+        ov, cov = clean_params(p.get("params")), clean_constants(p.get("constants"))
+        sel = p.get("selected")
+        if isinstance(sel, dict):
+            sel = {k: _num(v) for k, v in sel.items()
+                   if v is not None and v != ""}
+        step = p.get("normalize_step")
+        step = _num(step) if step is not None else None
+        manual_nt = p.get("manual_nt")
+        manual_nt = int(manual_nt) if manual_nt not in (None, "") else None
+        manual_L = p.get("manual_L")
+        manual_L = _num(manual_L) if manual_L not in (None, "") else None
+        data = build_report_data(
+            case=case, params=ov, constants=cov,
+            weights=p.get("weights"), selected=sel,
+            normalize_step=step,
+            normalize_mode=p.get("normalize_mode") or "nearest",
+            calc_by=str(p.get("calc_by") or ""),
+            calc_date=str(p.get("calc_date") or "") or None,
+            toc=bool(p.get("toc", True)),
+            with_matrix=bool(p.get("with_matrix", False)),
+            manual_nt=manual_nt, manual_L=manual_L)
+        html = render_html(data)
+        return OrderedDict([
+            ("ok", True), ("title", data["info"]["title"]),
+            ("filename", "%s.pdf" % data["info"]["title"]),
+            ("html", html),
+            ("nt", data["final"]["state"]["Nt"] if data.get("final") else data["state"]["Nt"]),
+            ("modules", ["report", "report_html", "tube_layout_fig", "mathml"]),
+        ])
     if path == "/api/calc":
         case = int(p.get("case", 1))
         ov, cov = clean_params(p.get("params")), clean_constants(p.get("constants"))

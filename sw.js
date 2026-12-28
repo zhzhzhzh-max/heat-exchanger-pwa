@@ -15,7 +15,7 @@
  * （https://<用户>.github.io/<仓库>/）与本地静态服务器两种部署。
  */
 
-const CACHE = "hx-pwa-v4";
+const CACHE = "hx-pwa-v7";
 const BASE = new URL("./", self.registration.scope);
 const VERSION_URL = new URL("./version.json", BASE);
 const INDEX_URL = new URL("./index.html", BASE);
@@ -26,7 +26,8 @@ const APP_FILES = [
   "app/adapter.js", "app/bridge.py", "app/config.py", "app/tables.py",
   "app/tables.json", "app/engine.py", "app/iteration.py", "app/results.py",
   "app/cellmeta.py", "app/margin.py", "app/matrix.py", "app/vibration.py",
-  "app/scoring.py", "app/step2_spec.json",
+  "app/scoring.py", "app/mathml.py", "app/tube_layout_fig.py", "app/report.py",
+  "app/report_html.py", "app/preview.js", "app/step2_spec.json",
   "icons/icon-192.png", "icons/icon-512.png"
 ];
 

@@ -140,7 +140,7 @@ MID_TABLES = OrderedDict([
 # 判定格清单（用于 judgements 汇总）
 JUDGE_CELLS = OrderedDict([
     ("换热器设计·核验结果", ["H.E42", "H.E43", "H.E44", "H.E45", "H.E46",
-                             "H.E47", "H.E48", "H.A49"]),
+                             "H.E47", "H.E48", "H.E49", "H.A49"]),
     ("总页·结果判定", ["S.E74", "S.E75", "S.E76", "S.D80", "S.E80",
                        "S.E89", "S.E91", "S.A92"]),
     ("温度核验页", ["T.C8", "T.C35"]),
@@ -228,8 +228,8 @@ def finalize_state(res) -> dict:
     inner_ok = isinstance(d47, (int, float)) and d47 >= 0.05 - tol
     st["H.E47"] = ("✅ 合格" if inner_ok and d47 < st["H.J21"] else "❌ 超限")
 
-    # ③ H.A49：COUNTIF(E42:E48,"*❌*")>0
-    e_flags = [st.get("H.E%d" % r, "") for r in range(42, 49)]
+    # ③ H.A49：COUNTIF(E42:E49,"*❌*")>0（含新增折流板厚度核验 E49）
+    e_flags = [st.get("H.E%d" % r, "") for r in range(42, 50)]
     st["H.A49"] = ("❌ 存在不合格项，请调整输入"
                    if any("❌" in str(f) for f in e_flags)
                    else "✅ 核心校核通过")
@@ -331,8 +331,9 @@ def build_report(res) -> "OrderedDict":
              "ROUND(传热系数计算!C41,5)【按用户要求修正显示引用】"),
         _row(st, "H.D46", "管程压降", "kPa", "H.E46",
              "ROUND(传热系数计算!C15,5)【按用户要求修正显示引用】"),
-        _row(st, "H.D47", "端部间距", "m", "H.E47", "总页!D38"),
-        _row(st, "H.D48", "折流板间距", "m", "H.E48", "总页!D27"),
+        _row(st, "H.D47", "端部距离", "m", "H.E47", "总页!D38（管板至最近板边缘）"),
+        _row(st, "H.D48", "折流板中心间距", "m", "H.E48", "总页!D27"),
+        _row(st, "H.D49", "折流板厚度", "m", "H.E49", "换热器设计!H26（≥GB/T151 表7-29）"),
     ]
 
     # 总页结果区 D71~A92

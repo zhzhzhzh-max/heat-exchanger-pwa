@@ -143,18 +143,18 @@ def _core(state, case, triangle, rho_o, mu_o, V, do, di, pt, D, B,
     m = mi + ms + mo
 
     # 固有频率 fn  (C-7)
-    # 无支撑跨距 ℓ（GB/T 151 附录 C，按折流板数分档 —— 用户口径）：
-    #   Nb≥2：窗口区管子每隔一块板支撑一次 → 窗口段 ℓ_win = 2×折流板间距；
-    #         端部段 ℓ_end = 端部间距 D38；取较长者 ℓ = max(2B, D38)
-    #         （拆板后 D38 可能涨到 >2B，此时端部段成为控制跨距）。
+    # 无支撑跨距 ℓ（GB/T 151 附录 C，按折流板数与端部距离分档 —— 用户口径）：
+    #   Nb≥2：g≤B 时窗区每隔一块板支撑 → ℓ = 2B；
+    #         g>B 时端部缺口段成为控制跨距 → ℓ = B + g + 0.5·tb
+    #         （g = 管板至最近折流板边缘净距 D38，tb = 实际折流板厚度）。
     #   Nb=1 ：单板，窗口区全程无支撑 → ℓ = 管长 L。
     #   Nb=0 ：无板，全程无支撑 → ℓ = 管长 L。
     lam1 = _lambda1(n_spans)
     L = state.get("S.D36", 0.0) or 0.0        # 两管板间有效管长（m）
     Nb = int(round(state.get("S.D37", 0) or 0))
-    D38 = state.get("S.D38", 0.0) or 0.0      # 端部间距（m）
+    D38 = state.get("S.D38", 0.0) or 0.0      # 端部距离 g（管板至最近板边缘，m）
     if Nb >= 2:
-        l = max(UNSUPPORTED_SPAN_FACTOR * B, D38)
+        l = (D38 + B + 0.5 * tb) if D38 > B else (UNSUPPORTED_SPAN_FACTOR * B)
     else:
         l = L if L > 0 else UNSUPPORTED_SPAN_FACTOR * B
     E = material_E(mat)                      # MPa
@@ -289,7 +289,7 @@ def max_pitch(state, case, cfg=None, b_min=None, b_max=None, n_grid=80):
     triangle = int(g("S.D29", 2) or 2) == 1
     B0 = g("S.D27")
 
-    tb = BAFFLE_THICK
+    tb = ((g("AUX.tb_mm") / 1000.0) if g("AUX.tb_mm", 0.0) > 0 else BAFFLE_THICK)
     ps_mpa = (cfg or {}).get("P_total", P_DEFAULT_MPA)
     gamma = None if int(case) == 1 else GAS_GAMMA
 
@@ -363,7 +363,8 @@ def analyze(state, case, cfg=None, tb=None, ps_mpa=None, gamma=None):
     triangle = int(g("S.D29", 2) or 2) == 1
 
     if tb is None:
-        tb = BAFFLE_THICK
+        # 优先读取 state 中的实际折流板厚度（AUX.tb_mm，m），无则回退默认值
+        tb = (g("AUX.tb_mm") / 1000.0) if g("AUX.tb_mm", 0.0) > 0 else BAFFLE_THICK
     if ps_mpa is None:
         ps_mpa = (cfg or {}).get("P_total", P_DEFAULT_MPA)
     auto_gamma = None if case == 1 else GAS_GAMMA   # 工况1 碱液液体；2/3 气体
@@ -379,7 +380,7 @@ def analyze(state, case, cfg=None, tb=None, ps_mpa=None, gamma=None):
         ("span_factor", UNSUPPORTED_SPAN_FACTOR),
         ("l_unsupported_mm", res["coeff"]["l_unsupported_mm"]),
         ("span_note",
-         "无支撑跨距按板数：Nb≥2取max(2B,端部距D38)；Nb≤1取管长L"),
+         "无支撑跨距：Nb≥2 时 g≤B 取 2B、g>B 取 B+g+0.5tb；Nb≤1 取管长 L"),
         ("arrangement", "正三角30°" if triangle else "正方90°"),
         ("rho_o", rho_o), ("mu_o", mu_o), ("V", V), ("tb_mm", tb * 1000),
         ("ps_mpa", ps_mpa), ("gamma", use_gamma),

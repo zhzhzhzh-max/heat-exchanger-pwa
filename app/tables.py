@@ -207,39 +207,49 @@ def tube_count_lookup(shell_dn, tube_dn, arrangement):
     return 0
 
 
-def tube_count(Di, d_out, pt, b3, mode, passes=1, lane_extra=0.0):
-    """【第 4 步·程序布管】按格点法计算最大列管数（用户 2026-12-04 文档3）。
+def tube_grid_points(Di, d_out, pt, b3, mode, passes=1, lane_extra=0.0,
+                     center_hole=False):
+    """按格点法生成管心坐标列表（mm），供 tube_count 与布管图共用同一口径。
 
-    全部长度单位统一为 mm：
-      Di       壳体内径
-      d_out    换热管外径
-      pt       正常管心距
-      b3       最外层管外缘至壳体内壁距离（= 边缘距离 edge_distance）
-      mode     1=正三角形，2=正方形
-      passes   1=单管程，2=双管程（默认 1）
-      lane_extra 双管程隔板槽额外管心距（默认 0）
-    返回满足 sqrt(x²+y²)<=R 且（单程 或 |x|>=half_lane）的管心格点总数。
+      Di/d_out/pt/b3：壳体内径、管外径、管心距、边缘距离（均 mm）
+      mode：1=正三角形，2=正方形；passes：1=单管程，2=双管程
+      lane_extra：双管程隔板槽额外管心距（mm）
+      center_hole：False=中心有管（默认格点法）；
+                   True =中心空洞（整阵沿 x 平移 pt/2，使圆心落在正三角一条
+                          水平边的中点、中心无管且保持中心对称）
+    返回 [(x, y), ...]，满足 sqrt(x²+y²)<=R 且（单程 或 |x|>=half_lane）。
       R = (Di - 2*b3 - d_out)/2
-      half_lane = (pt + lane_extra)/2 （双管程），否则 0
-    正方形格点 x=i*pt, y=j*pt；正三角 x=i*pt+dx, y=j*pt*sqrt(3)/2，
-      dx=0(j 偶) 或 pt/2(j 奇)。
+      half_lane = (pt + lane_extra)/2（双管程），否则 0
     """
     if pt <= 0 or Di <= 0:
-        return 0
+        return []
     R = (Di - 2 * b3 - d_out) / 2
     if R <= 0:
-        return 0
+        return []
     half_lane = (pt + lane_extra) / 2 if passes == 2 else 0.0
-    n = int(math.ceil(R / pt)) + 1
-    count = 0
+    shift = pt / 2 if center_hole else 0.0
+    n = int(math.ceil(R / pt)) + 2
+    dy_step = pt * (math.sqrt(3) / 2 if mode == 1 else 1.0)
+    pts = []
     for j in range(-n, n + 1):
-        y = j * pt * (math.sqrt(3) / 2 if mode == 1 else 1.0)
+        y = j * dy_step
         dx = (pt / 2 if (mode == 1 and j % 2 != 0) else 0.0)
         for i in range(-n - 1, n + 2):
-            x = i * pt + dx
+            x = i * pt + dx + shift
             if x * x + y * y <= R * R + 1e-9 and abs(x) >= half_lane - 1e-9:
-                count += 1
-    return count
+                pts.append((x, y))
+    return pts
+
+
+def tube_count(Di, d_out, pt, b3, mode, passes=1, lane_extra=0.0,
+               center_hole=False):
+    """【第 4 步·程序布管】按格点法计算最大列管数（用户 2026-12-04 文档3）。
+
+    全部长度单位统一为 mm：参数与口径见 tube_grid_points。
+    center_hole=False 为中心有管（默认格点法）；True 为中心空洞对称排布。
+    """
+    return len(tube_grid_points(Di, d_out, pt, b3, mode, passes,
+                                lane_extra, center_hole))
 
 
 def tie_rod_count(shell_dn, tube_dn):
@@ -278,3 +288,42 @@ def material_rho(mat):
     """管材密度 ρs（kg/m³），GB/T 151 附录C 单位管长质量计算用。
     304=7930 / 316L=7980。"""
     return 7930.0 if mat == 1 else 7980.0
+
+
+# ---------------------------------------------------------------- 折流板厚度（GB/T 151 表 7-29）
+def recommend_baffle_thickness(shell_dn, span_mm=None):
+    """折流板厚度半自动推荐值（m）：按壳径分档的工程常用值。
+      DN < 400  → 4 mm
+      400 ≤ DN < 900 → 6 mm
+      DN ≥ 900  → 8 mm
+    若给定折流板间距 span_mm（mm），再与 GB/T 151 表 7-29 在该间距下的
+    最小名义厚度取较大值（大间距时国标最小值更高，避免推荐值本身不合格）；
+    手动改小到国标最小值以下仍由 H.E49 判不合格。
+    """
+    dn = int(round(float(shell_dn)))
+    tier = 0.004 if dn < 400 else (0.006 if dn < 900 else 0.008)
+    if span_mm is not None:
+        tier = max(tier, min_baffle_thickness(dn, span_mm) / 1000.0)
+    return tier
+
+
+def min_baffle_thickness(shell_dn, span_mm):
+    """GB/T 151 表 7-29 折流板/支持板最小名义厚度（mm）。
+      shell_dn：公称直径（mm）；span_mm：折流板间换热管无支撑跨距 L（mm，不含管板段）。
+    L 分档上界 300/600/900/1200/1500/∞；遇「—」取该 DN 行最小可用值作为下限。
+    """
+    rows = _rows("折流板最小厚度")[1:]
+    dn = float(shell_dn)
+    row = None
+    for r in rows:
+        if r[0] <= dn <= r[1]:
+            row = r[2:]
+            break
+    if row is None:
+        row = rows[-1][2:] if dn > rows[-1][1] else rows[0][2:]
+    bounds = (300.0, 600.0, 900.0, 1200.0, 1500.0)
+    ci = next((i for i, b in enumerate(bounds) if float(span_mm) <= b), 5)
+    val = row[ci]
+    if val is None:
+        val = next((v for v in row if v is not None), 3)
+    return float(val)
